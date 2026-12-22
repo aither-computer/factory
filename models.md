@@ -1,6 +1,6 @@
 # Check the delivery and evidence protocols
 
-[Delivery](#bounds) exercises ownership, integration and release. [Evidence](#evidence-reconciliation) exercises the smaller decision inside a protected evaluation. [Integration](#integration) composes their actions and checks the boundary where a passing report becomes permission to proceed.
+[Delivery](#bounds) exercises ownership, integration and release. [Evidence](#evidence-reconciliation) exercises the smaller decision inside a protected evaluation. [Integration](#integration) checks their handoff. [Recovery](#recovery) tests what happens when the same source identity comes back.
 
 [Delivery.tla](Delivery.tla) · [Delivery.cfg](Delivery.cfg) · [run record](https://github.com/aither-computer/factory/issues/1)
 
@@ -133,3 +133,65 @@ A baseline that simply blocks every merge is not useful. In a separate disposabl
 - `phase = "reviewed" /\ changedAt = "checked" /\ perf = "fail"`: replacement review is possible despite a cost failure; the merge gate matters.
 
 For a stronger diagnostic, isolate a **forbidden** witness: `phase = "merged" /\ changedAt = "reviewed" /\ retry = "old" /\ decision = "insufficient"`. Check its negation alone alongside the two projection properties, first unmodified and then in the copy missing the subject check. Only the faulty copy should reach this merge. The projection properties alone do not express cross-component agreement. Never replace the baseline configuration with this diagnostic.
+
+## Recovery
+
+[Recovery.tla](Recovery.tla) · [Recovery.cfg](Recovery.cfg) · [run record](https://github.com/aither-computer/factory/issues/4)
+
+A second machine can see the same source, same account and even the same attempt number as the first. None tells it whether a queued result is still authorized. The full key here is `(submission, source, generation, attempt)`. A generation is an authority-issued version of the frozen inputs, not a hash of their contents. The [recovery table](protocol.md#assignment-and-recovery) describes what an operator may do.
+
+```mermaid
+sequenceDiagram
+    participant A as Machine one
+    participant D as Durable authority
+    participant B as Machine two
+    A->>D: Begin original, generation 1, attempt 1
+    Note over A: Pass buffered, machine goes offline
+    D->>B: Fence attempt 1 and authorize attempt 2
+    A-->>D: Delayed pass from attempt 1
+    D-->>A: Reject wrong attempt
+    B->>D: Accept fresh result, review, queue merge
+    Note over D: Update then roll back to original, generation 3
+    B-->>D: Old queued merge for generation 1
+    D-->>B: Reject wrong generation
+    B->>D: Evaluate and review generation 3, commit once
+    Note over B: Acknowledgement lost
+    A->>D: Reconcile same operation and body
+    D-->>A: Return durable outcome without another write
+```
+
+**Races.** `Produce` creates a delayed report, not a verdict. `Accept` and `Handoff` race at the authority. If handoff wins while running, `Interrupt` fences the interrupted attempt. If acceptance wins, the receiving machine inherits the decision, even if it failed. `Replace` represents an independently authorized input change during evaluation, after a result or after review. It clears authority but keeps old reports and queued requests available for delivery. `Apply` compares the queued identity at the effect, not just when queuing. A stale review cannot substitute for a new one.
+
+**Bounds and assumptions.** Two hosts, one submission, fixed distinct author and evaluator, at most two started attempts per generation. An interrupted second attempt leaves a blocked candidate with no start budget. The source sequence is original → updated → original; rollback is a pre-merge input change, not reversal of a published artifact. One result per attempt abstracts the protected grader as pass, slow or incomplete. This drill reuses Delivery actions and safety checks; it does not project multiple changes onto Integration’s single-change specification. It assumes serialized durable transitions, trusted issuers, a non-rewinding generation counter and one operation ID whose body is the complete tag. `Apply` records the provider effect and outcome atomically; `Replay` can present the identical body, a different body or an earlier queued request under that ID. The model tests the required behavior, not whether a particular provider offers this primitive. It does not prove availability, storage durability, unbounded safety or live multi-host execution.
+
+### Replay recovery
+
+Use the [checked TLC JAR](#replay) from the checkout root:
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp Delivery.tla Recovery.tla Recovery.cfg "$work/"
+cd "$work"
+timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Recovery.cfg Recovery.tla
+```
+
+Use a fresh disposable copy per fault. Require a violation of the named invariant, not just a nonzero exit.
+
+| Single fault | Expected first detector |
+| --- | --- |
+| Remove `m[1][3] = attempt` from `Accept` | `CurrentEvidence` on the second attempt at the same source |
+| Remove `m[1][2] = generation` from `Accept` | `CurrentEvidence` after returning to the original source |
+| Replace `q = Tag` in `Apply` with `q[1] = Current` | `CurrentWrite` on a queued pre-rollback request |
+| Remove the `attempt <= Limit` guard on `Start` | `WithinBudget` on the third start |
+| Increment `effects` in `Replay` | `SingleEffect` on a duplicated write |
+| Return `"applied"` for every `Replay` | `ReplayResult` on a conflicting body |
+
+To check that recovery is reachable, insert `NotReached == ~(predicate)` before the final separator, append `INVARIANT NotReached` to the configuration and require a counterexample for each predicate separately:
+
+- `phase = "merged" /\ generation = 1 /\ attempt = 2 /\ machine = "two" /\ Cardinality(reports) = 2` — interrupted with a report buffered, then completed on identical source.
+- `phase = "checked" /\ generation = 1 /\ attempt = 1 /\ machine = "two" /\ proof = None` — a durable non-pass survived transfer.
+- `phase = "candidate" /\ attempt > Limit` — interruption exhausted the budget.
+- `generation = 3 /\ reply = "applied" /\ machine # writer /\ <<Current, 1, 1>> \in requests` — rollback, renewed approval and lost-response recovery on another machine.
+- `generation = 3 /\ reply = "conflict" /\ replayBody \in requests /\ replayBody[1] = Current` — same source, different authorized operation body.

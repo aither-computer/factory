@@ -65,6 +65,18 @@ This is a design, not a claim about GitHub. Reviews may arrive before all checks
 - Keep a durable checkpoint: project and issue, assignment and stop time, full base/head and branch, packet revision, consumed budget, observed results or digests, blocker, next action and owner. A new machine checks the remote revisions and ownership before writing. A local stash, graph index or prompt is not a checkpoint. Never include credentials or restricted inputs.
 - After an outage recover from the last durable transition. Quarantine incomplete work. Reconcile the effective merge or registry outcome before retrying an ambiguous write. Stale results may help diagnose a failure but cannot authorize a new operation.
 
+A checkpoint needs **both** the generation of the frozen inputs and the evaluation attempt within that generation. Advance the generation even when reverting to a previously seen tree. For an interrupted, unaccepted evaluation, fence the old attempt before allocating the next, charge it to the same budget and stop on exhaustion. A disconnected laptop does not itself establish an interruption; the authority decides which transition won. Never restart a completed evaluation just to obtain a better verdict.
+
+For a [cross-machine recovery](models.md#recovery), distinguish three cases:
+
+| Durable observation | Next machine |
+| --- | --- |
+| Attempt fenced before a verdict was accepted | Restart only under the next permitted attempt. Do not relabel buffered results. |
+| Verdict accepted, acknowledgement missing | Resume from that exact recorded verdict, including a failure. Preserve the review and cost bindings. |
+| Integration sent, outcome unknown | Look up the operation ID and compare the full request. Return the recorded outcome on an exact match, reject a conflicting body. If the effect cannot be established, stop for reconciliation. |
+
+The operation ID must survive the move. A provider without a way to establish the outcome cannot be made safe by writing a local receipt after the call.
+
 ### Evaluation and integration
 
 Freeze the [subject and requirements](evidence.md) before executing anything. Fetch policy and grader from independently protected revisions. Run the candidate with bounded CPU, memory, time, output and disk on disposable infrastructure. No secrets, privileged checkouts, write tokens or shared writable caches. Treat outputs as hostile data. A trusted reader validates schema, size, origin, case coverage and subject identity before constructing a verdict. Do not execute a submitted report or restore its cache into a privileged job.
