@@ -119,3 +119,5 @@ A release grant is independent, single-purpose and bound to the actual integrate
 ### System boundary
 
 The current collaboration system is GitHub issues and human integration. The protocol does **not** assume transactional issue comments, reliable delivery, continuous connectivity, honest candidate logs or an unbounded compute budget. A future implementation must identify the durable authority that actually enforces each transition and demonstrate fail-closed behavior when that authority is unavailable.
+
+The [hosted ledger design](ledger.md) gives each project one ordering authority and a separately witnessed recovery record. It does not change the current human integration policy. A recorded intent, a database commit and a GitHub effect are three different facts.

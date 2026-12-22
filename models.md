@@ -253,3 +253,45 @@ In separate temporary copies, remove the `~s.merged` branch (`NoGuess`), return 
 | `result = "matches" /\ actor = "caller" /\ inputs = "policy"` | Git facts do not establish approval freshness |
 | `result = "unverified" /\ ~retained /\ inputs = "original"` | A missing checkpoint prevents comparison |
 | `result = "hold" /\ remote = "queued" /\ snapshot.available` | Queue admission is not a merge |
+
+## Ledger
+
+[Ledger.tla](Ledger.tla) · [Ledger.cfg](Ledger.cfg) · [storage decision](ledger.md) · [run record](https://github.com/aither-computer/factory/issues/6)
+
+Can two proposals based on the same prefix both win? `Prepare` records the observed position. `Commit` checks it at append, not at preparation. The immutable event is also its receipt. `Abort` discards only volatile state, never a committed record. Both old and new requests can arrive while a publisher advances `mirror` one event at a time. `Reconnect` discards both clients’ local state and freezes a read cut. `Inspect` compares the complete observed sequence against a separately trusted mirror. A known restore goes to quarantine even when all visible records agree. `Lookup` tests exact and conflicting receipt requests after alignment.
+
+The model uses two operation IDs, one project and one incarnation. A worker may submit a proposal but only an issuer can append. Each successful ID can occupy one position. Exact sequence equality represents checking every record, not just counts. The authenticated primary can be unavailable for recovery purposes because of lag, a changed first record or truncation below the witnessed prefix. The exercise does not cover forged credentials, coordinated rewrites, an undetected rewind of only unwitnessed data, or lost provider writes. It assumes the single transaction that the storage rehearsal must substantiate. No eventual publication or progress guarantee follows.
+
+### Replay the ledger
+
+Use the [checked JAR](#replay) from the checkout:
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp Ledger.tla Ledger.cfg "$work/"
+cd "$work"
+timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Ledger.cfg Ledger.tla
+```
+
+Make one change per disposable copy. Require the indicated violation.
+
+| Fault | Detector |
+| --- | --- |
+| Remove the predecessor comparison in `Commit` | `Ordered` on competing proposals |
+| Remove the ID check in `Commit` | `OnePerID` on a second append |
+| Remove the issuer check in `Commit` | `Authorized` |
+| In `Export`, append the first event every time | `Prefix` after two different events |
+| Return a receipt for either body in `Lookup` | `ReceiptBound` |
+| Compare only lengths in `Inspect` | `SafeView` on a substituted record |
+| Skip the restore quarantine in `Inspect` | `SafeView` on a restored image |
+
+To check reachability, insert `NotReached == ~(predicate)` before the final separator and append `INVARIANT NotReached` to the temporary configuration. Require a counterexample per predicate.
+
+- `Len(history) = 1 /\ pending["B"].role = "issuer" /\ pending["B"].previous = 0 /\ history[1].id = "A"` — one stale contender remains after a win.
+- `recovery = "hold" /\ Len(history) = 1 /\ mirror = Empty /\ copy = history` — committed but unpublished.
+- `response = "receipt" /\ Len(history) = 2 /\ query.previous = 0` — a new machine recovers the first receipt after another append.
+- `response = "conflict"` — same ID, changed request.
+- `recovery = "quarantine" /\ Len(history) > Len(mirror)` — a restored prefix cannot become the live writer.
+- `recovery = "hold" /\ Len(mirror) > Len(copy)` — truncation below the last witness.
