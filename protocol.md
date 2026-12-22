@@ -32,6 +32,8 @@ flowchart LR
 
 A different chat is not a security boundary. Compare effective principals, permissions and controlled inputs. An evaluator whose binary, reference values or thresholds the worker can change is not independent. A grader change is a separate packet: review the old and new decisions on frozen positive and negative controls; never let it pass itself. If no independent authority is available, record the block.
 
+For the hosted design, [authenticate the job or enrolled machine](identity.md), resolve the controlling principal and authorize one exact operation. A job identity alone is not a grant. Recheck revocation and expiry at the ledger write, not just when the request enters the queue.
+
 ## Lifecycle
 
 ```mermaid

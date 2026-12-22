@@ -295,3 +295,47 @@ To check reachability, insert `NotReached == ~(predicate)` before the final sepa
 - `response = "conflict"` — same ID, changed request.
 - `recovery = "quarantine" /\ Len(history) > Len(mirror)` — a restored prefix cannot become the live writer.
 - `recovery = "hold" /\ Len(mirror) > Len(copy)` — truncation below the last witness.
+
+## Identity
+
+[Identity.tla](Identity.tla) · [Identity.cfg](Identity.cfg) · [admission policy](identity.md) · [run record](https://github.com/aither-computer/factory/issues/7)
+
+A worker can present a legitimate submission, request more privilege than it has, or try to appear independent through another login, job or app. `Candidates` lists nominal identities for each operation. `Bound` represents successful source checks; `Controls` maps aliases to the same decision owner. `Issue` excludes prior controllers. `Use` is the write under the project lock, not a check performed before waiting. A compromised worker can present its own grant or try to use another principal’s grant. The checker records facts at the instant of consumption so later revocation does not retroactively invalidate the historical trace.
+
+One packet progresses through submission, grading, approval and recording intent. These decisions have four distinct controlling principals. There is one active grant slot; `Discard` retires it. A retired ID, another project and a different attempt are distinct invalid scope cases. Expiry is a transition rather than a clock. Revocation advances the trust version once and disables issuance; restoring eligibility does not restore an old grant. Changes to the control map require the same invalidation. Releasing an artifact is never an allowed operation here.
+
+The model assumes correct identity verification, control mapping, grant-ID uniqueness and atomic grant consumption. It does not parse tokens, implement enrollment, attest hardware, model multiple simultaneous grants or prove a live service rejects compromised credentials. The four decisions stand for authorization only: grading quality, budget, review count, integration and release remain separate checks. Safety does not imply eventual progress.
+
+### Replay identity
+
+Use the [checked TLC JAR](#replay) from the checkout:
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp Identity.tla Identity.cfg "$work/"
+cd "$work"
+timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Identity.cfg Identity.tla
+```
+
+Use a new disposable copy per fault. Require the named invariant violation and inspect the first unauthorized decision.
+
+| Fault | Detector |
+| --- | --- |
+| In `Issue`, allow an exception to `Bound(s)` for one of `unknownDevice`, `prJob`, `foreignRepo` | `TrustedSource` at issue |
+| In `Issue`, allow an exception to `Independent(s)` for `workerJob`, `secondLogin` or `workerApp` separately | `SeparateControllers` on grading, self-approval or recording intent |
+| Omit `presenter = grant.login` | `BoundHolder` when the worker presents the grader’s grant |
+| Omit `action = grant.operation` | `BoundWrite` on an elevated operation |
+| Omit `scope = "bound"` | `BoundWrite` on a substituted target |
+| Remove `grant.epoch = version` but retain `enabled` | `NoResurrection` after revoke and reinstate |
+| Remove only the expiry check | `LiveAtUse` |
+| Remove only the spent check | `SingleUse` |
+
+In separate copies add `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` to the configuration. Require a counterexample per predicate:
+
+- `Len(log) = 4 /\ version = 1` — independent decisions reach intent with no revocation.
+- `grant.login = "reviewer" /\ ~used /\ ~enabled` — revocation can win before a queued approval.
+- `grant.login = "reviewer" /\ enabled /\ grant.epoch < version /\ ~used` — the old grant can be presented after reinstatement.
+- `Len(log) = 4 /\ last.epoch = 2 /\ last.issued.epoch = 2` — a freshly authorized operation can still finish.
+- `Len(log) = 1 /\ ~enabled /\ last.epoch = 1` — revocation after a committed submission preserves the original record.

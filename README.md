@@ -34,6 +34,7 @@ sequenceDiagram
 | Question | Starting point |
 | --- | --- |
 | What can be shared without sharing a product, a CI provider or credentials? | [Contract and authority](protocol.md) |
+| Can another account, workflow or device approve its own work? | [Identity and temporary grants](identity.md) · [model and controls](models.md#identity) · [TLA+](Identity.tla) |
 | Which exact promise is the evaluator judging? | [Contract registry and revision drill](registry.md) |
 | Which reports count, and what goes stale after an input changes? | [Evidence and invalidation](evidence.md) · [reconciliation model](models.md#evidence-reconciliation) |
 | Can an obsolete passing result still authorize a merge? | [Integration model and counterexamples](models.md#integration) · [TLA+](Integration.tla) · [TLC configuration](Integration.cfg) |
