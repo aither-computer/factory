@@ -195,3 +195,61 @@ To check that recovery is reachable, insert `NotReached == ~(predicate)` before 
 - `phase = "candidate" /\ attempt > Limit` — interruption exhausted the budget.
 - `generation = 3 /\ reply = "applied" /\ machine # writer /\ <<Current, 1, 1>> \in requests` — rollback, renewed approval and lost-response recovery on another machine.
 - `generation = 3 /\ reply = "conflict" /\ replayBody \in requests /\ replayBody[1] = Current` — same source, different authorized operation body.
+
+## GitHub boundary
+
+[GitHub.tla](GitHub.tla) · [GitHub.cfg](GitHub.cfg) · [operator procedure](protocol.md#github-after-a-lost-response) · [run record](https://github.com/aither-computer/factory/issues/5)
+
+Recovery’s atomic journal is a specification of the desired service, not an assumption we can make about GitHub. Start after a request has left the first machine. `Land`, `Record` and `Crash` are separate actions. Losing the first machine does not prevent an in-flight operation from completing.
+
+```mermaid
+sequenceDiagram
+    participant A as First machine
+    participant G as GitHub
+    participant B as Fresh machine
+    A->>G: Request integration for expected head
+    alt Effect before crash
+        G->>G: Merge PR
+        Note over A: Crash before saving receipt
+    else Effect after crash
+        Note over A: Crash while pending
+        B->>G: Read PR
+        G-->>B: Not yet merged
+        Note over B: Hold, never resend
+        G->>G: Merge PR
+    end
+    B->>G: Read PR and immutable commit
+    G-->>B: Merge facts
+    Note over B: Compare with independently retained intent
+```
+
+**What the second machine knows.** `Read` captures an observation and `Decide` uses that snapshot, not hidden state. The provider may advance between them. `retained` means a trusted pre-dispatch intent survives elsewhere. `receipt` tracks the first machine’s record for diagnostics only. `actor` distinguishes our execution from an independent merge, including another request under the same account. `Classify` cannot access either. A matching effect must be reported the same way in both histories. The recovery operator has no write transition.
+
+**What the checker knows.** `SoundMatch`, `NoFalseMismatch` and `NoGuess` compare verdicts against the underlying execution and the observation actually read. `HeadGuard` checks the expected head on our request. `ExactGuard` describes a stronger hypothetical adapter; it is not a GitHub capability claim. Reconciliation can detect a changed base after integration, not prevent the write. A policy-only change leaves the same Git evidence and is intentionally invisible to the reader.
+
+**Bounds.** One PR, one sent request, at most one intervening change, one replacement reader and one terminal merge or closure. `queued` is abstract waiting, not a model of queue scheduling. The provider can also remain pending indefinitely. `original` represents matching Git facts; `head`, `base`, `target` and `tree` isolate individual mismatches; `method` denotes unsupported topology. Assume authenticated reads of the correct PR and immutable commit; unavailable or inconsistent reads are collapsed to no evidence. The model does not prove API consistency, durable storage, who caused an observed merge, future branch reachability, or progress. It is a separate boundary exercise, not a refinement proof of Recovery.
+
+### Replay the boundary
+
+Use the [checked JAR](#replay) in a disposable directory:
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp GitHub.tla GitHub.cfg "$work/"
+cd "$work"
+timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config GitHub.cfg GitHub.tla
+```
+
+In separate temporary copies, remove the `~s.merged` branch (`NoGuess`), return `"retry"` for unavailable reads (`NoGuess`), ignore `s.tree` or `retained` (`SoundMatch`), or remove `inputs # "head"` in `Land` (`HeadGuard`). Each must fail at its named detector. To test a claim rather than change the model, add `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` in the disposable configuration. Require a counterexample for each:
+
+| Predicate | What the trace demonstrates |
+| --- | --- |
+| `result = "matches" /\ receipt = "lost" /\ actor = "caller" /\ inputs = "original"` | Request succeeded before the crash, no receipt |
+| `result = "matches" /\ receipt = "lost" /\ actor = "other" /\ inputs = "original"` | Same observable facts, different cause |
+| `result = "inspect" /\ snapshot.available /\ remote = "merged" /\ ~snapshot.merged` | A negative read went stale before the decision |
+| `result = "different" /\ actor = "caller" /\ inputs = "base"` | Head-only guard allowed the wrong base |
+| `result = "matches" /\ actor = "caller" /\ inputs = "policy"` | Git facts do not establish approval freshness |
+| `result = "unverified" /\ ~retained /\ inputs = "original"` | A missing checkpoint prevents comparison |
+| `result = "hold" /\ remote = "queued" /\ snapshot.available` | Queue admission is not a merge |

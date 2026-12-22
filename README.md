@@ -38,6 +38,7 @@ sequenceDiagram
 | Which reports count, and what goes stale after an input changes? | [Evidence and invalidation](evidence.md) · [reconciliation model](models.md#evidence-reconciliation) |
 | Can an obsolete passing result still authorize a merge? | [Integration model and counterexamples](models.md#integration) · [TLA+](Integration.tla) · [TLC configuration](Integration.cfg) |
 | Can another machine resume safely, even after rollback to the same revision? | [Recovery and replay](models.md#recovery) · [TLA+](Recovery.tla) · [TLC configuration](Recovery.cfg) |
+| What if GitHub merged before the client crashed? | [Read-only reconciliation](protocol.md#github-after-a-lost-response) · [boundary checks](models.md#github-boundary) · [TLA+](GitHub.tla) |
 | Can a Rust proof, a finite check and a statistical test stand in for one another? | [Verification strategy and tool comparison](verification.md) |
 | What does a project actually have to supply? | [Priory, Aither and Computers profiles](profiles.md) |
 | What should we build first, if anything? | [Qualification plan](qualification.md) |

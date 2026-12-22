@@ -77,6 +77,37 @@ For a [cross-machine recovery](models.md#recovery), distinguish three cases:
 
 The operation ID must survive the move. A provider without a way to establish the outcome cannot be made safe by writing a local receipt after the call.
 
+### GitHub after a lost response
+
+The [recovery model](models.md#recovery) assumes an atomic effect and operation journal. GitHub’s [ordinary PR merge endpoint](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) does **not** document a caller-supplied idempotency key or a lookup by Factory operation ID. Do not implement `Replay` as another merge request. The [boundary model](models.md#github-boundary) separates the provider effect, the client receipt and a later observation.
+
+**Before dispatch**, independently preserve the reviewed intent in a protected checkpoint accessible from another machine: host, numeric repository and PR identities, PR number, target ref, exact base and head OIDs, expected integrated tree OID, merge method, generation, attempt, policy and decision references. Record who authorized the request. A mutable PR description, conversation or local checkout is not that record. If the checkpoint cannot be established, stop before unattended dispatch.
+
+**After a crash, read only.** From a clean machine, use an identity with read access to pull requests and repository contents. Do not check out or execute contributor code. Set `repo` and `number` from the trusted checkpoint, not a webhook URL. These are GETs; the second requires a confirmed merge and its full result OID.
+
+```sh
+gh api "repos/$repo/pulls/$number" --jq '{id,number,repository:.base.repo.id,target:.base.ref,head:.head.sha,merged,merged_at,merge_commit_sha}'
+# Only after validating identity, merged == true, timestamp and result OID:
+gh api "repos/$repo/git/commits/$oid" --jq '{sha,parents:[.parents[].sha],tree:.tree.sha}'
+```
+
+1. Verify the authenticated host, repository and PR identities. Missing, inaccessible, stale, contradictory or partial reads mean **hold**. An open, closed-unmerged, pending or enqueued observation is not permission to resubmit. A previously sent operation may finish after a read. Reconcile later or escalate to the owner.
+2. Require positive [PR merge evidence](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request). A non-null `merge_commit_sha` alone can be a **test** commit. `GET …/pulls/{number}/merge` returning 204 corroborates the merge, not its exact inputs. Never treat a 404 as proof a write did not occur.
+3. For a reviewed two-parent merge, fetch the [actual Git commit](https://docs.github.com/en/rest/git/commits#get-a-commit) by the returned OID. Verify its identity, target ref, PR head, **ordered** parents `[expected base, expected head]` and exact tree against the independently frozen intent. Do not substitute the latest base tip or derive expected values from the result. A verified discrepancy is **different**; notify the owner, preserve the facts and do not try to undo it automatically. Absent intent or unsupported topology means **merged, unverified**. Squash reports a squashed commit and rebase the updated tip; neither supplies this two-parent witness. A queue batch needs its own group manifest and evidence.
+4. Record **matching historical effect** only when all comparisons pass. Preserve the observed OIDs and time with the original intent, including any disagreement. Another actor could have merged exactly those bytes. This does not establish which attempt won, whether policy was current, whether the commit remains on the branch or whether release is authorized. Assess those questions separately. No recovery outcome here sends a write.
+
+If the [asynchronous endpoint](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request-asynchronously) is available and its UUID was saved, also [look up its result](https://docs.github.com/en/rest/pulls/pulls#get-the-result-of-an-asynchronous-merge). `202` means accepted; a `409` can identify an existing request, not necessarily ours. `enqueued` is final for that request, **not** for the PR. Results expire 24 hours after their last update. Missing UUID, expiry or an unavailable API returns us to PR and commit evidence, never an exploratory PUT.
+
+#### What GitHub can enforce
+
+| Mechanism | Boundary |
+| --- | --- |
+| Expected `sha` on a direct PR merge | Rejects a changed head. It is not a comparison against an expected base, tree, Factory generation or policy version. Checking those just before dispatch leaves a race. |
+| [Branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) and rulesets | Require reviews, up-to-date branches, resolved conversations and checks from selected apps where configured. Inspect all applicable rules and bypass actors. GitHub accepts skipped or neutral required checks; Factory needs positive evidence from a protected judge. |
+| [Required merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) | Tests a prospective group against the latest base and earlier entries. Required Actions workflows need `merge_group`; third-party checks must report on the group SHA. Re-evaluate the group, not just the original PR. This is not a journal of Factory attempts. |
+
+Use GitHub’s native gates where available, with a human integrator for unresolved cases. A permanent service is unnecessary for reading historical effects. Unattended dispatch still needs durable coordination and enforceable current authorization at the write. A controller that merely logs before and after a GitHub call does not close that gap.
+
 ### Evaluation and integration
 
 Freeze the [subject and requirements](evidence.md) before executing anything. Fetch policy and grader from independently protected revisions. Run the candidate with bounded CPU, memory, time, output and disk on disposable infrastructure. No secrets, privileged checkouts, write tokens or shared writable caches. Treat outputs as hostile data. A trusted reader validates schema, size, origin, case coverage and subject identity before constructing a verdict. Do not execute a submitted report or restore its cache into a privileged job.
