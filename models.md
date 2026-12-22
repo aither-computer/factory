@@ -1,6 +1,6 @@
 # Check the delivery and evidence protocols
 
-[Delivery](#bounds) exercises ownership, integration and release. [Evidence](#evidence-reconciliation) exercises the smaller decision inside a protected evaluation. Run them separately; neither model invokes the other.
+[Delivery](#bounds) exercises ownership, integration and release. [Evidence](#evidence-reconciliation) exercises the smaller decision inside a protected evaluation. [Integration](#integration) composes their actions and checks the boundary where a passing report becomes permission to proceed.
 
 [Delivery.tla](Delivery.tla) · [Delivery.cfg](Delivery.cfg) · [run record](https://github.com/aither-computer/factory/issues/1)
 
@@ -72,3 +72,64 @@ The thirteen starting scenarios include a valid bundle in two orders, another pr
 | Use the original input expectations when regrading | `Regraded` on a replayed or rebuilt bundle |
 
 To check successful recovery, insert `NoRebuild == ~(phase = "finished" /\ change = "compiler" /\ decision = "pass" /\ kept = {"law", "oracle"})` before the module separator and append `INVARIANT NoRebuild` to a disposable configuration. Expect a counterexample at the rebuilt decision. For the general case prove that invalidation computes the least dependency-closed set, all accepted slots are present exactly once and are current, and every finite local reconciliation terminates. Reuse and successful integration are separate judgments.
+
+## Integration
+
+[Integration.tla](Integration.tla) · [Integration.cfg](Integration.cfg) · [run record](https://github.com/aither-computer/factory/issues/3)
+
+A passing report from Monday can arrive on Tuesday, just after a new evaluation starts. Clearing Monday’s approval is necessary but insufficient. If the consumer attaches an old success to whichever job is running, even a perfectly functioning grader and a delivery workflow with current-looking checks can disagree about what was approved.
+
+```mermaid
+sequenceDiagram
+    participant E as Evaluator
+    participant Q as Report store
+    participant D as Integrator
+    E->>Q: Pass for original subject
+    Q->>D: Original report
+    D->>D: Approve, then change base
+    Note over D,E: Withdraw proof, cost, approval and decision together
+    D->>E: Evaluate replacement
+    Q-->>D: Late original pass
+    D->>D: Reject wrong subject
+    E->>Q: New decision with current input identities
+    Q->>D: Replacement report
+    D->>D: Require fresh proof, performance and review
+```
+
+**The handoff.** `Evaluate` uses `Evidence.Check` or `Evidence.Recheck`. It saves an immutable report with the submission ticket, integration revision, dependency change and verdict. `Receive` is a separate transition. It may consume only a report for that exact subject. A non-pass maps to `Delivery.Finish("incomplete")` without discarding the original diagnostic. For a pass the performance outcome remains independent: `slow` can reach review but not merge.
+
+`Invalidate` pairs `Delivery.Change` with `Evidence.Reopen` in one abstract step. It retains old reports in the store. A running obsolete job must be interrupted before replacement grading. No pruning, arrival-order guarantee or assumption that the old job stopped sending messages is needed. The atomic change is a requirement on a future implementation, **not** evidence that two GitHub writes are atomic.
+
+**Scope.** One packet, at most one accepted initial evaluation and one invalidation, with the same two worker identities and lease bounds as Delivery. Cross each delivery change (head, base, contract, grader) with each evidence impact (compiler, fixture, contract, unknown). These axes are independent test labels, not a policy for inferring safe reuse. The exercise permits changes after a passing grade, including before its report is consumed, after consumption and after review. It excludes failed-attempt repairs, changes before the first verdict, multiple concurrent packets and reuse of a subject after rollback. Interruptions before a verdict produce no report. The subject tuple is unique here only because revisions never repeat; production still needs an authenticated attempt ID, full immutable subject and conditional writes.
+
+**What is checked.** `DeliverySteps` and `EvidenceSteps` require each projection to follow its original next-state relation or stutter. The component safety invariants remain enabled. `CurrentReport` checks the actual consumed identity and agreement between the verdict and proof flag. `Withdrawn` requires all old authority to disappear on reopening. `Eligible` independently requires an originally admissible case and, after a change, a successful `recheck`, not an old or incomplete batch. This is one-way safety refinement under finite bounds. It does not establish fairness, general liveness, equivalence or that all independent component schedules are composable.
+
+### Replay the handoff
+
+Use the same checked JAR and limits as [the first replay](#replay). From the checkout, provide all three modules to TLC:
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp Delivery.tla Evidence.tla Integration.tla Integration.cfg "$work/"
+cd "$work"
+timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Integration.cfg Integration.tla
+```
+
+Use fresh temporary copies for the following single changes. The first divergent transition, not merely the process status, is the evidence.
+
+| Fault | Expected detector |
+| --- | --- |
+| Remove `msg.subject = Subject` in `Receive` | `CurrentReport` when the prior report is consumed by the replacement run |
+| Replace the non-pass branch of `Finish` in `Receive` with `cost` | `CurrentReport` when a failed evaluation grants proof credit |
+| In `Invalidate`, replace `Change(r)` with `UNCHANGED vars` but keep `E!Reopen(d)` | `Withdrawn` or `CurrentReport` after a checked or reviewed subject changes |
+| In the temporary `Delivery.tla`, remove the performance guard in `Merge` | `Qualified` when a slow result reaches integration |
+
+A baseline that simply blocks every merge is not useful. In a separate disposable copy add the negation of each witness below as an invariant, one at a time. Require a counterexample, retaining the complete prefix.
+
+- `phase = "released" /\ changedAt = "reviewed" /\ change = "compiler" /\ retry = "recheck"`: a fresh pass, cost, review and release grant can replace the withdrawn decision.
+- `phase = "checked" /\ changedAt = "running" /\ retry = "old" /\ decision = "insufficient"`: an interrupted job can be replaced, but a stale bundle cannot supply proof.
+- `phase = "reviewed" /\ changedAt = "checked" /\ perf = "fail"`: replacement review is possible despite a cost failure; the merge gate matters.
+
+For a stronger diagnostic, isolate a **forbidden** witness: `phase = "merged" /\ changedAt = "reviewed" /\ retry = "old" /\ decision = "insufficient"`. Check its negation alone alongside the two projection properties, first unmodified and then in the copy missing the subject check. Only the faulty copy should reach this merge. The projection properties alone do not express cross-component agreement. Never replace the baseline configuration with this diagnostic.

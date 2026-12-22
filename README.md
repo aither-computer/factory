@@ -2,7 +2,7 @@
 
 A way to decide whether a software change deserves to ship. Designed for [Priory](https://github.com/aither-computer/priory) and other [Aither](https://github.com/aither-computer) projects.
 
-**Design and bounded models, not an installed service.** No dispatcher, production grader, GitHub App or publishing authority lives here. You can run [the delivery and evidence models](models.md) today. Their results do not establish that a live repository enforces the same rules.
+**Design and bounded models, not an installed service.** No dispatcher, production grader, GitHub App or publishing authority lives here. You can run [the delivery and evidence models](models.md) separately or [check their handoff](models.md#integration). Their results do not establish that a live repository enforces the same rules.
 
 ## Try to break it
 
@@ -36,7 +36,7 @@ sequenceDiagram
 | What can be shared without sharing a product, a CI provider or credentials? | [Contract and authority](protocol.md) |
 | Which exact promise is the evaluator judging? | [Contract registry and revision drill](registry.md) |
 | Which reports count, and what goes stale after an input changes? | [Evidence and invalidation](evidence.md) · [reconciliation model](models.md#evidence-reconciliation) |
-| How do we prove the factory itself is behaving? | [Bounded model, controls and limits](models.md) · [TLA+](Delivery.tla) · [TLC configuration](Delivery.cfg) |
+| Can an obsolete passing result still authorize a merge? | [Integration model and counterexamples](models.md#integration) · [TLA+](Integration.tla) · [TLC configuration](Integration.cfg) |
 | Can a Rust proof, a finite check and a statistical test stand in for one another? | [Verification strategy and tool comparison](verification.md) |
 | What does a project actually have to supply? | [Priory, Aither and Computers profiles](profiles.md) |
 | What should we build first, if anything? | [Qualification plan](qualification.md) |

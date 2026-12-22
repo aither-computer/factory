@@ -59,7 +59,7 @@ Take four obligations: `law` (an independent mathematical result), `oracle` (ref
 
 Immediately suspend the old decision. Invalidate the transitive dependents, not just the directly changed nodes. A review of unchanged inputs can keep the original artifact identity, never its old approval. Re-evaluate all four slots in a new attempt. A previous complete bundle is stale even if the result values have not changed. In a larger graph, walk reverse edges from each changed input, visiting each affected vertex and edge once. Measure closure size, retained bytes, recomputation cost and peak scratch separately from scientific evaluation.
 
-[Evidence.tla](Evidence.tla) models this drill and an independent verdict table. Its `pass` corresponds to the non-performance evidence portion of `Delivery.tla`, not the cost gate, reviewer decision or release grant. The two models have separate state spaces; connecting a real grader to a delivery mechanism still requires a composition argument.
+[Evidence.tla](Evidence.tla) models this drill and an independent verdict table. Its `pass` corresponds to the non-performance evidence portion of `Delivery.tla`, not the cost gate, reviewer decision or release grant. The [integration model](models.md#integration) tests this handoff with delayed results. A real grader and delivery mechanism must still demonstrate that they implement these decisions.
 
 ## Who observed what?
 
