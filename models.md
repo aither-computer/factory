@@ -1,4 +1,6 @@
-# Check the delivery protocol
+# Check the delivery and evidence protocols
+
+[Delivery](#bounds) exercises ownership, integration and release. [Evidence](#evidence-reconciliation) exercises the smaller decision inside a protected evaluation. Run them separately; neither model invokes the other.
 
 [Delivery.tla](Delivery.tla) · [Delivery.cfg](Delivery.cfg) · [run record](https://github.com/aither-computer/factory/issues/1)
 
@@ -45,3 +47,28 @@ All seven invariants must pass. Record the tool version, input revision, distinc
 Check that the guards have not made success impossible. In a disposable copy insert `NoRecovery == ~(phase = "released" /\ epoch = 2 /\ rev = "grader")` before the final module separator and append `INVARIANT NoRecovery` to the configuration. Expect a counterexample showing a released **new** revision after transfer, evaluation, review, merge and authorization. Similarly, `NoFailure == ~(phase = "reviewed" /\ perf = "fail")` must have a witness; this is where the extra cost gate matters. These are intentional reachability probes, not requirements of the protocol.
 
 Stuttering is allowed even when progress is possible. A service may remain unavailable forever. **This is a safety model, not a proof of liveness.** For a progress claim, assume finite changes, eventual availability, fair scheduling and bounded evaluation; account separately for an owner who never authorizes release. To generalize, prove epoch monotonicity and exclusive ownership for arbitrary workers and retries, simulate each durable operation, and model concurrent packets, ambiguous writes and recovery from persisted state. Then test the real access controls and classify residual trust before any automation.
+
+## Evidence reconciliation
+
+[Evidence.tla](Evidence.tla) · [Evidence.cfg](Evidence.cfg) · [run record](https://github.com/aither-computer/factory/issues/2)
+
+Use the [replay procedure](#replay) with `Evidence.tla` and `Evidence.cfg` in place of `Delivery.tla` and `Delivery.cfg` in both commands. The [registry](registry.md) has already resolved one nonempty four-slot manifest. Input and issuer names stand for identities authenticated outside this model. It does not parse files, establish producer authenticity, check a mathematical claim or select an authorized revision.
+
+The thirteen starting scenarios include a valid bundle in two orders, another project, stale input, wrong issuer, old attempt, omitted slot, extra duplicate, extra unknown ID, duplicate replacing a required ID, empty report, a scientific fault and a lost job. Independent reports may arrive in either of the two modeled orders. Only the two valid cases can proceed to a revision change. Each change tries the old bundle, an incomplete replacement and a newly evaluated bundle that retains only eligible inputs.
+
+`FirstDecision` checks the comparison against a fixed case table. `NoOldPass` requires a pending verdict immediately after a change. `ExactReuse` compares two rounds of direct dependency propagation with the independently enumerated [reuse table](evidence.md#reuse-drill). Two rounds suffice **only** for this graph. `Regraded` rejects old or incomplete replacements and accepts the rebuilt bundle. `Returns` requires a terminal decision under weak fairness of the finite internal steps. It does not promise that a remote provider eventually returns.
+
+| Fault in a fresh disposable copy | Expected detector |
+| --- | --- |
+| Remove the attempt check from `Grade` | `FirstDecision` on an earlier attempt |
+| Remove the multiplicity check but keep set equality | `FirstDecision` on a complete set plus a duplicate |
+| Remove set equality but keep multiplicity | `FirstDecision` on a missing, empty or unexpected set |
+| Remove the project, issuer or input comparison from `Bound`, one at a time | `FirstDecision` for a foreign, untrusted or stale report |
+| Treat an unavailable observation as a pass | `FirstDecision` on a lost job |
+| Remove the non-pass outcome check | `FirstDecision` on a scientific fault |
+| Retain the previous decision in `Reopen` | `NoOldPass` |
+| Propagate `Dirty` just one hop | `ExactReuse` because the comparison is stale too |
+| Trust unknown coverage as an unrelated input | `ExactReuse` because nothing may be retained |
+| Use the original input expectations when regrading | `Regraded` on a replayed or rebuilt bundle |
+
+To check successful recovery, insert `NoRebuild == ~(phase = "finished" /\ change = "compiler" /\ decision = "pass" /\ kept = {"law", "oracle"})` before the module separator and append `INVARIANT NoRebuild` to a disposable configuration. Expect a counterexample at the rebuilt decision. For the general case prove that invalidation computes the least dependency-closed set, all accepted slots are present exactly once and are current, and every finite local reconciliation terminates. Reuse and successful integration are separate judgments.

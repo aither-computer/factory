@@ -22,6 +22,45 @@ Keep repository, object type, hash algorithm and **entire** object ID together. 
 4. Evaluate cost at matched work, quality, precision, configuration and environment. Include memory traffic, scratch and allocations, not just wall time. Missing baselines cannot establish an improvement. Require a separately reviewed initial baseline before judging regressions. If a required comparison is unavailable, do not silently waive it.
 5. Retain every failed attempt, its first failing observation and the minimized reproducer. A new run cannot erase history. Only the policy-approved current complete attempt can support integration. Record each required review independently. Revalidate the subject at the integration boundary.
 
+## Reconcile a closed set
+
+Start with a [resolved manifest](registry.md#resolve-before-evaluating), not a list inferred from the received data. The evaluator owns the expected slot set. Every slot has a unique identity within the resolved contract and configuration. Each record must belong to the current attempt or be explicitly re-attested for it. Never concatenate fragments from two attempts to complete a result.
+
+```mermaid
+flowchart TD
+    S[Freeze manifest and subject] --> B{Current attempt and trusted origin?}
+    B -->|No| I[Insufficient evidence]
+    B -->|Yes| U{Exactly one per required slot and no extras?}
+    U -->|No| I
+    U -->|Yes| C{Inputs and oracle valid?}
+    C -->|Stale| I
+    C -->|Disputed oracle| R[Invalid reference]
+    C -->|Yes| A{All observations available?}
+    A -->|Job lost| F[Infrastructure failure]
+    A -->|Method lacks coverage| N[Unsupported]
+    A -->|Yes| D{Meets every obligation?}
+    D -->|No| M[Behavior mismatch]
+    D -->|Yes| P[Pass for this subject only]
+```
+
+Preserve the incoming sequence until duplicate detection is complete. With a fixed index of required IDs, a visited bit per slot suffices to detect repeats and omissions in linear work in the number of records plus required slots, assuming constant-time indexed lookup. Bound bytes and count before parsing. Order of independent records is immaterial; order *inside* an observed event trace is not. Never sort a trace or discard a repeated event to make it fit.
+
+For multiple failures, record the first failing stage above, then the first affected slot in manifest order, then the earliest divergent event. Keep additional findings and evidence of unexpected IDs separately. An unexpected ID has no manifest position; report its first received position. An unavailable observation is not evidence of a wrong implementation. A pass here is an input to [protected integration](protocol.md#evaluation-and-integration), not a merge grant.
+
+### Reuse drill
+
+Take four obligations: `law` (an independent mathematical result), `oracle` (reference value for an input), `observed` (execution for the same input), and `compare` (their comparison). In this example only `observed` depends directly on the compiler. Both `oracle` and `observed` depend on the fixture. `compare` depends on those two outputs. These independence assumptions must be checked per project.
+
+| Change after a pass | Raw inputs potentially reusable | Must be regenerated |
+| --- | --- | --- |
+| Compiler | `law`, `oracle` | `observed`, `compare` |
+| Fixture | `law` | `oracle`, `observed`, `compare` |
+| Contract or unknown dependency coverage | None | All four |
+
+Immediately suspend the old decision. Invalidate the transitive dependents, not just the directly changed nodes. A review of unchanged inputs can keep the original artifact identity, never its old approval. Re-evaluate all four slots in a new attempt. A previous complete bundle is stale even if the result values have not changed. In a larger graph, walk reverse edges from each changed input, visiting each affected vertex and edge once. Measure closure size, retained bytes, recomputation cost and peak scratch separately from scientific evaluation.
+
+[Evidence.tla](Evidence.tla) models this drill and an independent verdict table. Its `pass` corresponds to the non-performance evidence portion of `Delivery.tla`, not the cost gate, reviewer decision or release grant. The two models have separate state spaces; connecting a real grader to a delivery mechanism still requires a composition argument.
+
 ## Who observed what?
 
 A worker’s log is a lead. A protected observer measuring state or a returned value establishes a concrete observation. A checked theorem about the modeled program can establish a general property under its premises. None implies the others. For example, if two optimizer updates produce one emitted event, a correct event log parser will not expose the extra update. Require independent state boundaries or a proved correspondence between each applied update and one observed event. If not observable, narrow the claim.

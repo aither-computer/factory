@@ -2,7 +2,7 @@
 
 A way to decide whether a software change deserves to ship. Designed for [Priory](https://github.com/aither-computer/priory) and other [Aither](https://github.com/aither-computer) projects.
 
-**Design and bounded model, not an installed service.** No dispatcher, production grader, GitHub App or publishing authority lives here. You can run [the delivery model](models.md) today. Its result says nothing about a live repository enforcing the same rules.
+**Design and bounded models, not an installed service.** No dispatcher, production grader, GitHub App or publishing authority lives here. You can run [the delivery and evidence models](models.md) today. Their results do not establish that a live repository enforces the same rules.
 
 ## Try to break it
 
@@ -34,10 +34,11 @@ sequenceDiagram
 | Question | Starting point |
 | --- | --- |
 | What can be shared without sharing a product, a CI provider or credentials? | [Contract and authority](protocol.md) |
-| What should block a merge after a retry, outage or changed dependency? | [Evidence and invalidation](evidence.md) |
+| Which exact promise is the evaluator judging? | [Contract registry and revision drill](registry.md) |
+| Which reports count, and what goes stale after an input changes? | [Evidence and invalidation](evidence.md) · [reconciliation model](models.md#evidence-reconciliation) |
 | How do we prove the factory itself is behaving? | [Bounded model, controls and limits](models.md) · [TLA+](Delivery.tla) · [TLC configuration](Delivery.cfg) |
 | Can a Rust proof, a finite check and a statistical test stand in for one another? | [Verification strategy and tool comparison](verification.md) |
-| What does a project actually have to supply? | [Worked Priory and Aither profiles](profiles.md) |
+| What does a project actually have to supply? | [Priory, Aither and Computers profiles](profiles.md) |
 | What should we build first, if anything? | [Qualification plan](qualification.md) |
 
 ## What to reuse
@@ -79,4 +80,4 @@ A repository can adopt the protocol with ordinary documents. Pin the exact Facto
 3. **Apply verification to the factory.** Check the protocol, then the actual mechanisms that implement it. A diagram or passing finite model is not an access-control mechanism.
 4. **Share the process before sharing code.** Prove the design useful on two different workflows before extracting an executable framework. No mandatory ML stack, Rust runtime, hosted account or shared database.
 
-[Design mandate](https://github.com/aither-computer/priory/issues/16) · [Qualification record](https://github.com/aither-computer/factory/issues/1). Direct publication of design material here is explicitly authorized. It is not a vote of acceptance for any model, implementation or downstream release.
+[Design mandate](https://github.com/aither-computer/priory/issues/16) · [Delivery record](https://github.com/aither-computer/factory/issues/1) · [Evidence record](https://github.com/aither-computer/factory/issues/2). Direct publication of design material here is explicitly authorized. It is not a vote of acceptance for any model, implementation or downstream release.
