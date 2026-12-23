@@ -2,6 +2,8 @@
 
 A way to decide whether a software change deserves to ship. Designed for [Priory](https://github.com/aither-computer/priory) and other [Aither](https://github.com/aither-computer) projects.
 
+**New machine?** [Copy the setup prompt](new-machine.md). It discovers the organization’s repositories, checks the right revisions and walks through safe smoke checks for Factory, Aither, Priory and Computers. Setup does not claim work.
+
 **Design and bounded models, not an installed service.** No dispatcher, production grader, GitHub App or publishing authority lives here. You can run [the delivery and evidence models](models.md) separately or [check their handoff](models.md#integration). Their results do not establish that a live repository enforces the same rules.
 
 **Before commissioning automation:** read the [readiness decision](readiness.md) and [replay a failure through repair and integration](models.md#repair-rehearsal). A model witness is not permission to dispatch.
