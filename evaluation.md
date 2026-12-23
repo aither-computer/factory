@@ -90,6 +90,8 @@ Accept at most 4 KiB of UTF-8 per finding. Reject duplicate keys before object c
 
 ## Automatic repair without self-approval
 
+A defect in the process belongs in a [separate improvement experiment](orchestration.md#improve-the-process-without-grading-itself), not a candidate repair. Keep the original finding and acceptance criteria intact.
+
 1. **Propose.** From the authoritative primary decision only, confirm an implementation-local failure with a trustworthy reproducer. For cost, reproduce under the frozen comparison plan. If evidence conflicts, a root cause is unknown or the remedy needs policy changes, return to the owner. A proposal is not a ticket.
 2. **Bound.** The original commission must permit repair for this class, allowed paths, target configuration and deadline. Bind the root assignment, exact input revision, diagnostic, required regression case, unchanged obligations, cumulative attempts and remaining compute. Detect repeated failure signatures over the lineage using slot, failure class and normalized divergence, not the changing head or attempt. Escalate repeated failures, no progress or exhausted limits. Reject any mutation to protected tests, dependencies outside scope, proof obligations, budget or baseline.
 3. **Claim once.** In the [scheduler](scheduler.md) admission transaction recheck current incarnation, generation, attempt, primary decision, lineage, reservations, prior shutdown and authority. Uniquely bind a single repair to that decision; consume allowance and issue a new epoch together. On ambiguous completion look up the same operation, never allocate a new attempt to discover the outcome. Fencing and cross-ledger reservations still apply.

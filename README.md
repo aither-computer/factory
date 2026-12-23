@@ -42,6 +42,7 @@ sequenceDiagram
 | What if GitHub merged before the client crashed? | [Read-only reconciliation](protocol.md#github-after-a-lost-response) · [boundary checks](models.md#github-boundary) · [TLA+](GitHub.tla) |
 | Which machine won a write, and what can a new one trust? | [Ledger decision and recovery](ledger.md) · [model and faults](models.md#ledger) · [TLA+](Ledger.tla) |
 | How do agents find work without colliding or overspending? | [Dispatcher and scheduler](scheduler.md) · [bounded checks](models.md#scheduler) · [TLA+](Scheduler.tla) |
+| How can agents work together and improve the process without weakening the rules? | [Orchestration and improvement](orchestration.md) · [bounded checks](models.md#orchestration) · [Lean proof](Policy.lean) |
 | When can an execution slot be reused and its output inspected? | [Runner isolation and shutdown](runner.md) · [bounded checks](models.md#runner) · [TLA+](Runner.tla) |
 | Is it a defect, unreliable evidence or a performance regression? Who can assign a repair? | [Independent evaluation](evaluation.md) · [finding schema](diagnostic.schema.json) · [model and cost proof](models.md#evaluation) |
 | Can a Rust proof, a finite check and a statistical test stand in for one another? | [Verification strategy and tool comparison](verification.md) |

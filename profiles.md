@@ -43,3 +43,4 @@ For another project, answer these questions in its own repository. If a rule can
 4. Which theorem, bounded check, measurement and review establish each required fact? What remains trusted?
 5. What are the runtime, hardware, cost and quality limits? What evidence becomes stale if any input changes?
 6. Who can assign, evaluate, integrate and publish? Which operation stops when an authority goes offline?
+7. If [agents participate](orchestration.md), which routes may see each input, what are the cumulative spend limits and who independently qualifies a process change?

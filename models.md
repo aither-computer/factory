@@ -495,3 +495,47 @@ Check reachability separately: append `NotReached == ~(predicate)` before the mo
 For a small differential test enumerate `b ∈ 0..5`, `a ∈ {0,5,50,100}`, `l,h ∈ 0..10` before generating larger cases. An independent integer oracle rejects invalid bounds and zero baselines, then computes `cap = b + floor(a × b / 100)` and checks each endpoint against `cap`. Compare its disposition to **Lean's** `classify`. Generate ties, one-unit misses, inverted bounds and intervals crossing the cap at large widths. Pin the generation stream and retain concrete failures. Change the Lean upper test to classify by the lower endpoint: `within_bound` must fail, and the differential checker must reject `(100,5,104,106)` as a false pass independently of the proof.
 
 Validate the [example finding](evaluation.md#machine-readable-finding) against Draft 2020-12. Reject omitted keys, negative positions, oversized identifiers, unrecognized results, paths, executable instructions and a grant disguised as a finding. A stale but well-formed locator is a distinct control: the schema can accept it, the authoritative decision lookup must not.
+
+## Orchestration
+
+[Agent contract](orchestration.md) · [Orchestration.tla](Orchestration.tla) · [configuration](Orchestration.cfg) · [Policy.lean](Policy.lean)
+
+One implementation precedes a verifier and a reviewer who can run concurrently. A worker alias must not judge its own candidate. One examiner qualifies for either judging role but not both on the same subject. Both a matching graph-backed input and direct pinned source are valid; an unresolved stale input is not. A protected owner may adopt one independently qualified addition when no role is running. All three roles must start afresh under the new generation, even when the old approval arrives late. Eligibility is not integration.
+
+The exercise deliberately checks the last atomic debit even for plans too tight for normal preflight. One full round costs `(4,4,5)` in token, compute and money units. Three cases limit only one dimension to one less than that; the fourth allows two full rounds. `Balanced` independently recounts starts across both generations. It does not verify billing, price conversion, minimum mandatory reserves or provider enforcement. The [scheduler](#scheduler) separately exercises resource collisions, expiry and retries. No progress, identity verification, model competence or truth of a context label is inferred here.
+
+`good` passes both checks. `hiddenFault` fails the incumbent but fools `overfit`, despite that proposal passing its finite controls. `newFault` passes the incumbent but is rejected by `tighter`. `failedControls` may not be adopted. These are synthetic predicates. `Policy.lean` separately proves that any finite list of additions preserves every incumbent requirement on the **same** subject, and characterizes acceptance in both directions. It assumes the incumbent, evidence and added predicates are fixed. No theorem identifies a deployed grader with those predicates.
+
+### Replay orchestration
+
+Use the verified [TLC tools](#replay) and [Lean binary](#replay-evaluation) from the checkout root.
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp Orchestration.tla Orchestration.cfg Policy.lean "$work/"
+cd "$work"
+timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Orchestration.cfg Orchestration.tla
+env -u LEAN_PATH -u LEAN_SRC_PATH "$LEAN" -DwarningAsError=true Policy.lean
+```
+
+Require all six invariants and inspect both theorem statements and axiom reports. In a fresh copy replace `accepts base rest x ∧ gate x` by `gate x` in the recursive definition; `preserves` must no longer check. Reject unrelated build failures.
+
+| Single fault in the model | Expected violation |
+| --- | --- |
+| Compare raw actor names instead of controllers, or allow the same examiner twice | `Separated` |
+| Drop the build prerequisite or admit stale context | `ReadyInputs` |
+| Skip one resource dimension at admission, or reset the charge on adoption | `Balanced` |
+| Permit the worker to adopt, or admit a proposal that failed controls | `Protected` |
+| Retain eligibility across adoption, accept a stale generation, or decide before review | `Current` |
+| Ignore the incumbent on adoption of `overfit`, or bypass the tighter check | `NoWeaker` |
+
+To test reachability add `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` in a fresh configuration for each predicate. Require the indicated witness, not just a nonzero exit.
+
+- `Live = {"verify","review"} /\ source["verify"] = "direct" /\ source["review"] = "pinned"`
+- `eligible /\ selected["review"] = "examiner" /\ selected["verify"] = "alternate"`
+- `generation = 2 /\ prior = Roles /\ eligible /\ charged = Limit`
+- `active = "overfit" /\ sample = "hiddenFault" /\ done = Roles /\ ~eligible`
+- `active = "tighter" /\ sample = "newFault" /\ done = Roles /\ ~eligible`
+- `generation = 2 /\ prior = Roles /\ done = {} /\ ~eligible`

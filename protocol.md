@@ -34,6 +34,8 @@ A different chat is not a security boundary. Compare effective principals, permi
 
 For the hosted design, [authenticate the job or enrolled machine](identity.md), resolve the controlling principal and authorize one exact operation. A job identity alone is not a grant. Recheck revocation and expiry at the ledger write, not just when the request enters the queue.
 
+The [orchestration design](orchestration.md) applies these boundaries to model selection, context assembly and parallel work. An agent can propose a new check; it cannot replace the incumbent judge.
+
 ## Lifecycle
 
 ```mermaid
