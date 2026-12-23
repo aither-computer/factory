@@ -50,6 +50,8 @@ The protected manifest names allowed relative paths, required entries, expected 
 
 Keep all output untrusted. Record the exact attempt, launch, subject, tool closure and trusted resource observations outside the candidate’s file contents. Bind each accepted file to its digest and size. Encode logs as bounded data, never workflow commands. Quarantine malformed or sensitive output privately and retain the first failure within policy. The collector can establish provenance and shape; only the [evaluator](evidence.md#what-to-bind) can issue a verdict. No output confers credentials, workflow privileges or a release grant.
 
+Hand frozen observations to the [independent evaluator](evaluation.md). A valid artifact is not a valid answer. A quarantine or lost runner must not create a candidate repair assignment.
+
 ## Rehearsal and performance
 
 Replay the [runner model](models.md#runner) and then exercise the host with synthetic inputs only. Check a read-only source and independent writable copies, offline runtime with no external route, effective controller values and a detached descendant after leader exit. Challenge collection with a missing entry, unexpected file, link, FIFO, oversized and incomplete report. Preserve separate receipts for the model and host: a passing model cannot certify a kernel configuration.

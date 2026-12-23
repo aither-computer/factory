@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Factory evaluation finding v1",
+  "description": "A bounded locator for one finding, never a grant or a command. Resolve the protected decision before acting.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "project", "incarnation", "decision", "generation", "attempt", "code", "slot", "position", "witness"],
+  "properties": {
+    "version": {"const": 1},
+    "project": {"$ref": "#/$defs/key"},
+    "incarnation": {"$ref": "#/$defs/key"},
+    "decision": {"$ref": "#/$defs/positive"},
+    "generation": {"$ref": "#/$defs/positive"},
+    "attempt": {"$ref": "#/$defs/positive"},
+    "code": {
+      "enum": ["incomplete", "infrastructure", "invalid_reference", "invalid_grader", "unsupported", "proof_unbound", "model_unchecked", "coverage_gap", "law_mismatch", "property_failure", "divergence", "unmatched_cost", "uncertain", "regression"]
+    },
+    "slot": {"$ref": "#/$defs/key"},
+    "position": {"type": ["integer", "null"], "minimum": 0, "maximum": 2147483647},
+    "witness": {"$ref": "#/$defs/key"}
+  },
+  "$defs": {
+    "positive": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "key": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$", "not": {"pattern": "[^a-zA-Z0-9_.:-]"}}
+  }
+}

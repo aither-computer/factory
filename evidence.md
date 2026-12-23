@@ -61,6 +61,8 @@ Immediately suspend the old decision. Invalidate the transitive dependents, not 
 
 [Evidence.tla](Evidence.tla) models this drill and an independent verdict table. Its `pass` corresponds to the non-performance evidence portion of `Delivery.tla`, not the cost gate, reviewer decision or release grant. The [integration model](models.md#integration) tests this handoff with delayed results. A real grader and delivery mechanism must still demonstrate that they implement these decisions.
 
+For a worked decision after reconciliation, see [independent evaluation](evaluation.md). Its additional controls test scientific coverage, matched cost and the difference between diagnosing a defect and authorizing a new assignment.
+
 ## Who observed what?
 
 A worker’s log is a lead. A protected observer measuring state or a returned value establishes a concrete observation. A checked theorem about the modeled program can establish a general property under its premises. None implies the others. For example, if two optimizer updates produce one emitted event, a correct event log parser will not expose the extra update. Require independent state boundaries or a proved correspondence between each applied update and one observed event. If not observable, narrow the claim.

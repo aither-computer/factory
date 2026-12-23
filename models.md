@@ -443,3 +443,55 @@ For each witness below add `NotReached == ~(predicate)` before the final separat
 - `phase = "retired" /\ failure = "forced" /\ leader = "ok" /\ sample = "regular" /\ outcome = "quarantine"` — a valid-looking file cannot hide forced cleanup.
 - `phase = "retired" /\ failure = "oom" /\ leader = "ok" /\ outcome = "quarantine"` — a resource failure overrides a successful exit.
 - `phase = "retired" /\ leader = "absent" /\ controls # Required /\ outcome = "quarantine"` — missing controls can end safely without executing candidate bytes.
+
+## Evaluation
+
+[Decision procedure](evaluation.md) · [Evaluation.tla](Evaluation.tla) · [Evaluation.cfg](Evaluation.cfg) · [Cost.lean](Cost.lean) · [diagnostic schema](diagnostic.schema.json)
+
+`Evaluation` extends [Evidence](#evidence-reconciliation) directly. It runs `Check` once, not `Reopen`. Cross the clean bundle with 15 protected observations and exercise each other bundle with clean additional observations. Four commission states distinguish permission, manual review, exhausted allowance and a repeated failure. One decision can be superseded before or after grading, offer or claim. Old findings stay visible; consuming them after replacement is forbidden. No fairness assumption forces evaluation or dispatch.
+
+`ExactDiagnosis` checks a separately written result table. `SafeAcceptance` checks current eligibility. `Targeted` limits repair proposals to the implementation cases. `Authorized` checks commission and charge count; the action property `NoLateClaim` forbids a new debit after supersession without erasing legitimate historical debits. `FirstDecision` is inherited. The model abstracts the observation methods, issuance, storage and reproduction as trusted inputs and one atomic charge. It does not establish ledger atomicity, refinement of the scheduler, schema parsing, a real regression or repair convergence.
+
+### Replay evaluation
+
+Use the [checked JAR](#replay), and Lean 4.36.0 (Linux x86-64 [archive](https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst), SHA-256 `2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb`). Set `LEAN` to the absolute path of the verified `bin/lean`.
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp Evidence.tla Evidence.cfg Evaluation.tla Evaluation.cfg Cost.lean "$work/"
+cd "$work"
+for model in Evidence Evaluation; do
+  timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config "$model.cfg" "$model.tla"
+done
+env -u LEAN_PATH -u LEAN_SRC_PATH "$LEAN" -DwarningAsError=true Cost.lean
+```
+
+Require completed searches and inspect the axiom reports for all three theorems. Permit only Lean's ordinary `propext`, `Quot.sound` and `Classical.choice` here; reject `sorryAx`, additional axioms and a changed statement. The proof covers natural-number bounds at all sizes, not extraction or machine arithmetic. TLC exercises only valid intervals with baseline 100 and allowance 5; the mapping between the two is reviewed, not proved.
+
+Run these faults individually in fresh copies. Require the named violation, not a syntax error or missing state.
+
+| Change in `Evaluation.tla` | Detector |
+| --- | --- |
+| Change `<=` to `<` in the upper bound test, or decide from the lower bound alone | `ExactDiagnosis` |
+| Let `fasterWrong` reach `Cost`, or ignore `mixed` in the reference check | `ExactDiagnosis` |
+| Drop the generation check in `Eligible` | `SafeAcceptance` |
+| Include `uncertain` among repair offers | `Targeted` |
+| Remove the commission check or the zero-claims check in `Claim` | `Authorized` |
+| Remove only the generation check in `Claim` | `NoLateClaim` |
+
+Check reachability separately: append `NotReached == ~(predicate)` before the module separator and `INVARIANT NotReached` to the configuration. Require a counterexample for each predicate:
+
+- `Eligible /\ challenge = "boundary"`
+- `code = "invalid_reference" /\ challenge = "mixed"`
+- `code = "divergence" /\ challenge = "fasterWrong" /\ claims = 1`
+- `code = "regression" /\ claims = 1 /\ generation = 2`
+- `offered /\ generation = 2 /\ claims = 0`
+- `policy = "exhausted" /\ offered /\ claims = 0`
+
+### Independent cost and finding exercises
+
+For a small differential test enumerate `b ∈ 0..5`, `a ∈ {0,5,50,100}`, `l,h ∈ 0..10` before generating larger cases. An independent integer oracle rejects invalid bounds and zero baselines, then computes `cap = b + floor(a × b / 100)` and checks each endpoint against `cap`. Compare its disposition to **Lean's** `classify`. Generate ties, one-unit misses, inverted bounds and intervals crossing the cap at large widths. Pin the generation stream and retain concrete failures. Change the Lean upper test to classify by the lower endpoint: `within_bound` must fail, and the differential checker must reject `(100,5,104,106)` as a false pass independently of the proof.
+
+Validate the [example finding](evaluation.md#machine-readable-finding) against Draft 2020-12. Reject omitted keys, negative positions, oversized identifiers, unrecognized results, paths, executable instructions and a grant disguised as a finding. A stale but well-formed locator is a distinct control: the schema can accept it, the authoritative decision lookup must not.

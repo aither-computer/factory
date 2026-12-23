@@ -56,6 +56,8 @@ The [handoff drill](models.md#interrupted-handoff) splits these steps. Runners w
 
 The [runner contract](runner.md) defines the execution boundary behind the supervisor’s stop receipt. Closing a launch, observing an empty process tree, freezing outputs and returning a clean slot are separate decisions.
 
+A [repair proposal](evaluation.md#automatic-repair-without-self-approval) is not a new commission. Check the originating decision and the root assignment’s cumulative allowance before issuing a ticket. A superseded diagnosis, duplicate request or change of machine cannot grant another repair.
+
 ## Worked dispatch
 
 The [model](models.md#scheduler) uses four synthetic packets, two workers, three concurrent slots and seven cumulative units. The numbers are the priority order. One attempt costs as many units as it reserves in slots for this exercise only.
