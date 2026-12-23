@@ -54,6 +54,8 @@ An empty process list is not enough. The launch may have been admitted just befo
 
 The [handoff drill](models.md#interrupted-handoff) splits these steps. Runners without durable admission deduplication and a way to stop delayed deliveries cannot support automatic reuse.
 
+The [runner contract](runner.md) defines the execution boundary behind the supervisor’s stop receipt. Closing a launch, observing an empty process tree, freezing outputs and returning a clean slot are separate decisions.
+
 ## Worked dispatch
 
 The [model](models.md#scheduler) uses four synthetic packets, two workers, three concurrent slots and seven cumulative units. The numbers are the priority order. One attempt costs as many units as it reserves in slots for this exercise only.

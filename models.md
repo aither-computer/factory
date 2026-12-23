@@ -404,3 +404,42 @@ Run the scheduling replay above with `Handoff` substituted for `Scheduler` in th
 Use separate negated reachability probes as above. Require a trace for `host = "second" /\ epoch = 2 /\ submitted = 2 /\ pool = "free"` with `lostAt` fixed in turn to `"reservation"`, `"ticket"`, `"inFlight"` and `"started"` in the first epoch. Also check `lostAt = "started" /\ host = "second" /\ submitted = 1 /\ starts[1] = 1`: a lost reply can be reconciled without a replacement run. `late /\ host = "offline" /\ lostAt = "inFlight" /\ epoch \in running` shows a process starting **after** fencing but before the seal.
 
 No progress assumption forces the supervisor to answer. Supervisor state is durable and a stop attestation is trusted. The model does not implement the runner, prove physical termination or establish refinement of the scheduler.
+
+## Runner
+
+[Runner.tla](Runner.tla) · [Runner.cfg](Runner.cfg) · [execution contract](runner.md)
+
+Model one reserved attempt, its leader and one independently living descendant. A missing source, closure, network boundary or resource control prevents `Launch`. `Drain` seals admission; a running process can still fork. `Reap` represents confirmed termination, not a successful kill request. `Freeze` requires a sealed launch path and an empty tree. `Collect` classifies an output set and `Retire` requires a recorded disposition. A valid observation is not a scientific pass.
+
+The bounded state space varies one missing launch prerequisite, completion or interruption, child lifetime and eight output classes. The model assumes faithful host observations, durable sealing and immutable frozen bytes. It does not implement path resolution, prove actual isolation, measure elapsed time or guarantee eventual termination. Stuttering permits a permanently quarantined slot. The [handoff exercise](#interrupted-handoff) separately explores delayed launch orders.
+
+### Replay the runner
+
+Use the [checked JAR](#replay) from the checkout root:
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp Runner.tla Runner.cfg "$work/"
+cd "$work"
+timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Runner.cfg Runner.tla
+```
+
+Use fresh disposable copies for individual faults. Require the indicated invariant violation:
+
+| Fault | Detector |
+| --- | --- |
+| Remove any one required control from the `Launch` comparison | `Isolated` |
+| Allow `Freeze` after leader exit without testing the child | `Quiet` |
+| Allow `Freeze` with a live leader but no child | `Quiet` |
+| Accept an output kind other than `regular`, ignore the leader status or ignore the failure reason | `Admissible` |
+| Allow `Retire` directly from `frozen` | `Accounted` |
+
+For each witness below add `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` in a disposable configuration. Require a counterexample for each.
+
+- `phase = "draining" /\ leader = "ok" /\ child` — a zero exit need not mean the slot is empty.
+- `phase = "retired" /\ outcome = "observation"` — the happy path reaches collection and teardown.
+- `phase = "retired" /\ failure = "forced" /\ leader = "ok" /\ sample = "regular" /\ outcome = "quarantine"` — a valid-looking file cannot hide forced cleanup.
+- `phase = "retired" /\ failure = "oom" /\ leader = "ok" /\ outcome = "quarantine"` — a resource failure overrides a successful exit.
+- `phase = "retired" /\ leader = "absent" /\ controls # Required /\ outcome = "quarantine"` — missing controls can end safely without executing candidate bytes.
