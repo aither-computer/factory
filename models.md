@@ -383,3 +383,24 @@ For reachability, insert `NotReached == ~(predicate)` before the final separator
 - `Complete = Packets /\ expired[1] = 1 /\ accepted[1] = 2 /\ charged = Budget` — a replacement finishes within the allowance.
 - `Quiescent /\ epoch[1] = Limit /\ phase[1] = "waiting" /\ epoch[2] = 0` — an exhausted prerequisite blocks its dependent.
 - `Quiescent /\ Complete = {1,2,4} /\ expired[2] = 1 /\ accepted[2] = 2 /\ charged = 6` — the higher-ranked retry succeeds, leaving one unit for a two-unit packet. Quiescence does not mean the batch succeeded.
+
+### Interrupted handoff
+
+[Handoff.tla](Handoff.tla) · [Handoff.cfg](Handoff.cfg) · [shutdown contract](scheduler.md#what-counts-as-stopped)
+
+The scheduler collapses reservation and launch. This separate safety exercise splits them for one slot and two epochs. The first machine can disappear before ticket issuance, after ticket issuance, with an admitted order in flight or after the process starts. Its replacement has no local notices. The authority can fence while both clients are offline. Orders, old launch observations and stop confirmations remain available out of order. An admitted but undelivered order can start while draining, until the supervisor seals the epoch. A notice abstracts availability of the corresponding candidate for submission; it does not prove acceptance.
+
+Run the scheduling replay above with `Handoff` substituted for `Scheduler` in the filenames. Each single fault must violate the indicated invariant:
+
+| Fault | Detector |
+| --- | --- |
+| Remove the ticket test in `Admit` | `Ticketed` |
+| Remove the start counter guard in `Deliver` | `LaunchOnce` |
+| Permit `Stop` before `Seal` | `StopIsFinal` |
+| Ignore the seal in `Deliver` | `StopIsFinal` when a delayed order starts after its stop receipt |
+| Remove epoch equality in `Release` | `NoEarlyReuse` on an earlier stop receipt |
+| Remove epoch equality in `Submit` | `SubmittedCurrent` on a stale result |
+
+Use separate negated reachability probes as above. Require a trace for `host = "second" /\ epoch = 2 /\ submitted = 2 /\ pool = "free"` with `lostAt` fixed in turn to `"reservation"`, `"ticket"`, `"inFlight"` and `"started"` in the first epoch. Also check `lostAt = "started" /\ host = "second" /\ submitted = 1 /\ starts[1] = 1`: a lost reply can be reconciled without a replacement run. `late /\ host = "offline" /\ lostAt = "inFlight" /\ epoch \in running` shows a process starting **after** fencing but before the seal.
+
+No progress assumption forces the supervisor to answer. Supervisor state is durable and a stop attestation is trusted. The model does not implement the runner, prove physical termination or establish refinement of the scheduler.

@@ -44,6 +44,16 @@ Use integer units and enforce every dimension independently. Reject an unbounded
 
 **A lease is not a process monitor.** On missed renewal, the authority fences the old epoch immediately. Keep its worker, keys and capacity in `Draining` until the trusted supervisor confirms the old process cannot write or consume more resources. If that cannot be established, quarantine the affected resources and escalate; other disjoint work can proceed. A successor starts from the last durable checkpoint, never a local stash. Late reports may be retained for diagnosis only. Reconcile submitted candidates and pending provider effects instead of rerunning completed work.
 
+### What counts as stopped?
+
+An empty process list is not enough. The launch may have been admitted just before expiry and still be in transit. Distinguish **admission** (authorize an exact operation once) from **delivery** (a runner receives the previously admitted order). Expiry prevents new admissions and submissions. A prior admission may still consume its reserved resources during shutdown, never acquire new authority.
+
+1. The supervisor first seals the reservation ID and epoch against all future deliveries. The seal must survive a restart and outlive possible message replay. A new supervisor unable to verify that record must refuse the old order.
+2. Stop and account for all executions, including descendants. Only after the seal and confirmed termination may the supervisor attest a stop, including the case where no process ever started.
+3. Release only against a trusted confirmation naming that pool, reservation, epoch and runner. A stop for another epoch cannot return this slot. A missing launch reply calls for read-only reconciliation, not a new launch ID.
+
+The [handoff drill](models.md#interrupted-handoff) splits these steps. Runners without durable admission deduplication and a way to stop delayed deliveries cannot support automatic reuse.
+
 ## Worked dispatch
 
 The [model](models.md#scheduler) uses four synthetic packets, two workers, three concurrent slots and seven cumulative units. The numbers are the priority order. One attempt costs as many units as it reserves in slots for this exercise only.
