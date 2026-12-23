@@ -13,6 +13,8 @@ The first deliverable is a decision that another person can reproduce, not a con
 
 F2 and F3 can be commissioned separately after F1. Both feed F4. A project may require an independent source and specification gate for product work. Never infer product or release permission from an F5 record.
 
+The [readiness audit](readiness.md) separates demonstrated composition from the remaining operator and provider exercises. Its synthetic repair path does not satisfy F4 or F5.
+
 ## Test the test machinery
 
 | Challenge | Required evidence |

@@ -4,6 +4,8 @@ A way to decide whether a software change deserves to ship. Designed for [Priory
 
 **Design and bounded models, not an installed service.** No dispatcher, production grader, GitHub App or publishing authority lives here. You can run [the delivery and evidence models](models.md) separately or [check their handoff](models.md#integration). Their results do not establish that a live repository enforces the same rules.
 
+**Before commissioning automation:** read the [readiness decision](readiness.md) and [replay a failure through repair and integration](models.md#repair-rehearsal). A model witness is not permission to dispatch.
+
 ## Try to break it
 
 A worker loses its assignment while offline. A second machine takes over. The first worker reconnects with an excellent result. Should we use it?

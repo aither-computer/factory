@@ -539,3 +539,46 @@ To test reachability add `NotReached == ~(predicate)` before the final separator
 - `active = "overfit" /\ sample = "hiddenFault" /\ done = Roles /\ ~eligible`
 - `active = "tighter" /\ sample = "newFault" /\ done = Roles /\ ~eligible`
 - `generation = 2 /\ prior = Roles /\ done = {} /\ ~eligible`
+
+## Repair rehearsal
+
+[Readiness decision](readiness.md) · [Rehearsal.tla](Rehearsal.tla) · [Rehearsal.cfg](Rehearsal.cfg)
+
+One root commission, one worker and a different evaluator, at most two submissions, one repair debit, two provider states and one possible base movement after review. `Commission` stands for an independent owner decision, not a GitHub label. `Sign` represents an independent review receipt. The scenario uses the existing synthetic cost intervals, a valid evidence bundle and a regular or partial runner output. The current submission may receive a code review despite a cost failure. `Merge` is an abstract conditional transition, not a GitHub API call.
+
+`Components` checks every same-turn transition against `Delivery.Next`, `Runner.Next` and `Evaluation.Advance` (which uses `Evidence.Check`), allowing stutters. `Repair` alone creates fresh instances. The outer invariants check the charge, earlier failure, report and review binding, retirement and final decision. `DriftFence` also rules out a new debit or restart after a base change. Interruptions within an attempt are covered separately by [recovery](#recovery). No fairness requirement forces work to finish.
+
+### Replay the repair
+
+Use the [checked JAR](#replay) and run from the checkout root:
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp Delivery.tla Evidence.tla Evaluation.tla Runner.tla Rehearsal.tla Rehearsal.cfg "$work/"
+cd "$work"
+timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Rehearsal.cfg Rehearsal.tla
+```
+
+Require a complete search. Inject one fault in a disposable `Rehearsal.tla` at a time, retaining the component modules unchanged:
+
+| Fault | Detector |
+| --- | --- |
+| Remove authorization from `Prepare` | `Commissioned` |
+| Carry the old runner seal into the new instance | `FreshStart` |
+| Ignore the output disposition or allow grading just before retirement | `Collected` |
+| Restart before a paid claim or forget the debit at restart | `Paid` |
+| Accept reports by local submission alone, or map a regression to a passing cost | `BoundReport` |
+| Accept reviews by local submission alone | `BoundReview` |
+| Ignore provider status or base movement at integration | `Admitted` |
+| Charge after the base has moved | `DriftFence` |
+
+For each witness add `NotReached == ~(predicate)` before the final module separator and `INVARIANT NotReached` to a fresh configuration. Inspect the counterexample, not just the exit code.
+
+- `stage = "merged" /\ Cardinality(reviews) = 2 /\ Cardinality(reports) = 2 /\ debit = 1` — slow submission reviewed, repaired at the inclusive bound, independently checked and reviewed again.
+- `turn = 1 /\ policy = "manual" /\ offered /\ debit = 0` — an offer without authority.
+- `turn = 2 /\ stage = "reviewed" /\ perf = "fail" /\ offered` — regression persists; the root budget cannot reset.
+- `turn = 2 /\ sandbox = "retired" /\ outcome = "quarantine" /\ code = "pending"` — incomplete repair output.
+- `turn = 2 /\ stage = "reviewed" /\ perf = "pass" /\ provider = "missing"` — a local pass is not a provider receipt.
+- `turn = 2 /\ stage = "reviewed" /\ perf = "pass" /\ baseMoved` — reviewed repaired candidate, obsolete base.
