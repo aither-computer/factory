@@ -339,3 +339,47 @@ In separate copies add `NotReached == ~(predicate)` before the final separator a
 - `grant.login = "reviewer" /\ enabled /\ grant.epoch < version /\ ~used` — the old grant can be presented after reinstatement.
 - `Len(log) = 4 /\ last.epoch = 2 /\ last.issued.epoch = 2` — a freshly authorized operation can still finish.
 - `Len(log) = 1 /\ ~enabled /\ last.epoch = 1` — revocation after a committed submission preserves the original record.
+
+## Scheduler
+
+[Scheduler.tla](Scheduler.tla) · [Scheduler.cfg](Scheduler.cfg) · [dispatch decisions and worked example](scheduler.md)
+
+This exercise checks a fixed, prevalidated batch. `Ready` filters by dependency, exclusivity, concurrent capacity and cumulative allowance. A free worker claims the lowest-ranked number still eligible. `Claim` represents one conditional reservation and successful start; two stale readers cannot both act on an earlier view. `Expire` invalidates a ticket, `Stopped` confirms termination and `Accept` represents termination plus the approved downstream prerequisite. Older epoch numbers remain possible inputs to `Accept`.
+
+**Bounds.** Two interchangeable workers, four packets in three repositories, one shared output, one dependency, three slots, seven charge units and at most two attempts per packet. `Occupants` counts owners independently of the dispatcher's availability filter. `Conserved` reconstructs the debit from all issued epochs. The model does not establish correctness of a real lock, scheduler index, machine identity, changing graph, metering or supervisor. The separate [recovery](#recovery), [ledger](#ledger) and [identity](#identity) exercises cover other boundaries; this is not a composition proof.
+
+**Progress.** The default configuration checks deadlocks and two temporal properties. Under weak fairness of a non-stuttering scheduler step, `Settles` requires eventual quiescence, even when leases expire. `HealthyCompletes` requires every packet to finish in the no-loss case. A successful batch and a batch blocked on budget or attempts are different quiescent outcomes. The batch is finite and each retry consumes a bounded attempt. Fairness excludes waiting forever when a step remains possible, including an outstanding stop confirmation. A real unavailable supervisor can prevent progress indefinitely; the safe response is to keep the reservation.
+
+### Replay scheduling
+
+Use the [checked JAR](#replay) from the checkout root:
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cp Scheduler.tla Scheduler.cfg "$work/"
+cd "$work"
+timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Scheduler.cfg Scheduler.tla
+```
+
+In disposable copies make one change at a time. Require the indicated counterexample, not merely a nonzero status.
+
+| Fault | Detector |
+| --- | --- |
+| Select the worker from `Workers` instead of `Available` | `Exclusive` |
+| Remove the prerequisite test from `Fits` | `Precedence` |
+| Remove A from packet 3’s keys, or remove the output key from packet 4 separately | `Disjoint` |
+| Count only active jobs in `Held` | `Exclusive` or `Disjoint` before stop confirmation |
+| Drop the slot test or the remaining-budget test separately | `WithinCapacity` or `Conserved`, respectively |
+| Omit the attempt limit or the epoch comparison in `Accept` separately | `Fenced` |
+| Remove the fairness conjunct | Temporal counterexample: indefinite stuttering before completion |
+
+For reachability, insert `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` in a temporary configuration, one case per copy. Require traces reaching:
+
+- `Held = {1,4} /\ charged = 2` — independent work passes two blocked higher ranks.
+- `Held = {2,4} /\ Complete = {1}` — an accepted prerequisite unblocks a consumer while another job runs.
+- `phase[1] = "draining" /\ phase[4] = "active"` — a disconnected worker retains resources without freezing everything.
+- `Complete = Packets /\ expired[1] = 1 /\ accepted[1] = 2 /\ charged = Budget` — a replacement finishes within the allowance.
+- `Quiescent /\ epoch[1] = Limit /\ phase[1] = "waiting" /\ epoch[2] = 0` — an exhausted prerequisite blocks its dependent.
+- `Quiescent /\ Complete = {1,2,4} /\ expired[2] = 1 /\ accepted[2] = 2 /\ charged = 6` — the higher-ranked retry succeeds, leaving one unit for a two-unit packet. Quiescence does not mean the batch succeeded.

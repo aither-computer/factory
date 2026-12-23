@@ -43,7 +43,9 @@ stateDiagram-v2
     Specified --> Evaluable: independent oracle and controls
     Evaluable --> Ready: dependencies and limits fixed
     Ready --> Claimed: issue exclusive ticket
-    Claimed --> Ready: expire and fence writer
+    Claimed --> Draining: expire and fence writer
+    Draining --> Ready: stop confirmed and retry permitted
+    Draining --> Blocked: stop confirmed but no retry
     Claimed --> Candidate: accept immutable submission
     Candidate --> Evaluating: protected checkout
     Evaluating --> Candidate: interrupted or stale job
@@ -60,6 +62,8 @@ stateDiagram-v2
 This is a design, not a claim about GitHub. Reviews may arrive before all checks finish. `Reviewed` here means *eligible*; the [smaller model](models.md) also explores an approval arriving despite a performance failure. Earlier comments are retained even when they are not current approvals.
 
 ### Assignment and recovery
+
+Use the [pull scheduler](scheduler.md) to choose among commissioned packets. A discovery result is not a reservation. If a worker disappears, fence its authority immediately but keep its resources occupied until the trusted supervisor confirms shutdown. An expired lease alone does not return capacity.
 
 - Reserve `(project, write set)` exclusively, including overlapping paths, generated outputs and shared policy. Initially serialize by project. Grant a monotonically increasing epoch, session, base, time limit, permitted operations and attempts. Use the authority’s time, never the laptop clock. A label is a notification, not a lock.
 - Renew, expire, revoke, transfer and accept a submission using a single authoritative conditional transition against the current record. Check issuer, session, epoch, expiry, write set and expected base in the same operation. Never reuse an epoch, even for the same principal. If that cannot be enforced, keep a single human integrator and disallow automatic dispatch.
