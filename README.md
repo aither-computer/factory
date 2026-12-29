@@ -12,7 +12,7 @@ A way to decide whether a software change deserves to ship. Designed for [Priory
 
 A worker loses its assignment while offline. A second machine takes over. The first worker reconnects with an excellent result. Should we use it?
 
-Keep the artifact for diagnosis. Reject the publication. A valid result for an expired assignment is not evidence for the current assignment, even if both machines use the same GitHub account. [Remove one check](models.md#faults) and a model checker can show the shortest path to the mistake.
+Keep the artifact for diagnosis. Reject the publication. A valid result for an expired assignment is not evidence for the current assignment, even if both machines use the same GitHub account. [Run the finite Quint check](models.md#replay), then [remove one guard](models.md#faults) to see a state where a stale writer succeeds.
 
 ```mermaid
 sequenceDiagram
@@ -38,16 +38,16 @@ sequenceDiagram
 | Question | Starting point |
 | --- | --- |
 | What can be shared without sharing a product, a CI provider or credentials? | [Contract and authority](protocol.md) |
-| Can another account, workflow or device approve its own work? | [Identity and temporary grants](identity.md) · [model and controls](models.md#identity) · [TLA+](Identity.tla) |
+| Can another account, workflow or device approve its own work? | [Identity and temporary grants](identity.md) · [model and controls](models.md#identity) · [Quint](Identity.qnt) |
 | Which exact promise is the evaluator judging? | [Contract registry and revision drill](registry.md) |
 | Which reports count, and what goes stale after an input changes? | [Evidence and invalidation](evidence.md) · [reconciliation model](models.md#evidence-reconciliation) |
-| Can an obsolete passing result still authorize a merge? | [Integration model and counterexamples](models.md#integration) · [TLA+](Integration.tla) · [TLC configuration](Integration.cfg) |
-| Can another machine resume safely, even after rollback to the same revision? | [Recovery and replay](models.md#recovery) · [TLA+](Recovery.tla) · [TLC configuration](Recovery.cfg) |
-| What if GitHub merged before the client crashed? | [Read-only reconciliation](protocol.md#github-after-a-lost-response) · [boundary checks](models.md#github-boundary) · [TLA+](GitHub.tla) |
-| Which machine won a write, and what can a new one trust? | [Ledger decision and recovery](ledger.md) · [model and faults](models.md#ledger) · [TLA+](Ledger.tla) |
-| How do agents find work without colliding or overspending? | [Dispatcher and scheduler](scheduler.md) · [bounded checks](models.md#scheduler) · [TLA+](Scheduler.tla) |
+| Can an obsolete passing result still authorize a merge? | [Integration model and counterexamples](models.md#integration) · [Quint](Integration.qnt) |
+| Can another machine resume safely, even after rollback to the same revision? | [Recovery and replay](models.md#recovery) · [Quint](Recovery.qnt) |
+| What if GitHub merged before the client crashed? | [Read-only reconciliation](protocol.md#github-after-a-lost-response) · [boundary checks](models.md#github-boundary) · [Quint](GitHub.qnt) |
+| Which machine won a write, and what can a new one trust? | [Ledger decision and recovery](ledger.md) · [model and faults](models.md#ledger) · [Quint](Ledger.qnt) |
+| How do agents find work without colliding or overspending? | [Dispatcher and scheduler](scheduler.md) · [bounded checks](models.md#scheduler) · [Quint](Scheduler.qnt) |
 | How can agents work together and improve the process without weakening the rules? | [Orchestration and improvement](orchestration.md) · [bounded checks](models.md#orchestration) · [Lean proof](Policy.lean) |
-| When can an execution slot be reused and its output inspected? | [Runner isolation and shutdown](runner.md) · [bounded checks](models.md#runner) · [TLA+](Runner.tla) |
+| When can an execution slot be reused and its output inspected? | [Runner isolation and shutdown](runner.md) · [bounded checks](models.md#runner) · [Quint](Runner.qnt) |
 | Is it a defect, unreliable evidence or a performance regression? Who can assign a repair? | [Independent evaluation](evaluation.md) · [finding schema](diagnostic.schema.json) · [model and cost proof](models.md#evaluation) |
 | Can a Rust proof, a finite check and a statistical test stand in for one another? | [Verification strategy and tool comparison](verification.md) |
 | What does a project actually have to supply? | [Priory, Aither and Computers profiles](profiles.md) |

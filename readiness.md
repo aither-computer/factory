@@ -21,9 +21,9 @@ These are cost **fixtures**, not timings, CodSpeed receipts or a performance cla
 
 ## Where the models meet and where they stop
 
-The gap exposed by the audit is the lifetime of the repair. [Evaluation](Evaluation.tla) ends at a charged claim. [Delivery](Delivery.tla) accepts one immutable submission. [Integration](Integration.tla) can reopen a passed evaluation after a dependency change; it cannot replace a rejected submission. Restarting those models from scratch would recreate the same local ticket, discard spend and make the old review ambiguous.
+The gap exposed by the audit is the lifetime of the repair. [Evaluation](Evaluation.qnt) ends at a charged claim. [Delivery](Delivery.qnt) accepts one immutable submission. [Integration](Integration.qnt) can reopen a passed evaluation after a dependency change; it cannot replace a rejected submission. Restarting those models from scratch would recreate the same local ticket, discard spend and make the old review ambiguous.
 
-[Rehearsal.tla](Rehearsal.tla) uses their actual component actions, including [Runner](Runner.tla) and [Evidence](Evidence.tla). It keeps an outer turn, a non-resetting debit and both message histories. The worker and local ticket deliberately repeat. The exercise checks step correspondence **within** each instance and separate invariants across the restart. In production a turn is not a sufficient identity: bind project, ledger incarnation, root commission, monotone epoch, immutable integrated subject, generation, evaluation attempt, policy and producer. Never reset an authoritative epoch to one.
+[Rehearsal.qnt](Rehearsal.qnt) uses their actual component actions, including [Runner](Runner.qnt) and [Evidence](Evidence.qnt). It keeps an outer turn, a non-resetting debit and both message histories. The worker and local ticket deliberately repeat. The exercise checks step correspondence **within** each instance and separate invariants across the restart. In production a turn is not a sufficient identity: bind project, ledger incarnation, root commission, monotone epoch, immutable integrated subject, generation, evaluation attempt, policy and producer. Never reset an authoritative epoch to one.
 
 | Boundary | What the design checks | What remains trusted or missing before automation |
 | --- | --- | --- |

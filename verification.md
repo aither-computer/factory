@@ -7,11 +7,11 @@
 ```mermaid
 flowchart TB
     Sources[Pinned observations and mathematics] --> Contract[Reviewed observable contract]
-    Contract --> TLA[Protocol and failure transitions]
+    Contract --> Q[Quint protocol and failure transitions]
     Contract --> Math[Mathematical specification]
     Contract --> Oracle[Independent concrete oracle]
-    TLA --> TLC[Bounded model check]
-    TLA --> Relation[State and observation relation]
+    Q --> Explore[Exhaustive finite check]
+    Q --> Relation[State and observation relation]
     Math --> Relation
     Rust[Actual Rust source and build inputs] --> Captured[MIR or extracted program]
     Captured --> Refinement[Machine-checked refinement]
@@ -19,7 +19,7 @@ flowchart TB
     Rust --> Observed[Protected observations]
     Oracle --> Compare[Conformance and cost]
     Observed --> Compare
-    TLC --> Review[Independent review of composition]
+    Explore --> Review[Independent review of composition]
     Refinement --> Review
     Compare --> Review
 ```
@@ -34,7 +34,7 @@ For an abstraction relation `R(concrete, abstract)` require:
 4. **Progress:** supply a decreasing measure or justified fairness and termination argument. Unbounded invisible steps cannot count as an implementation of a terminating call.
 5. **Coverage:** one-way simulation permits fewer behaviors. If equivalence is promised, also establish the reverse direction under the same inputs and assumptions, or a separate completeness result. Check small aligned traces both ways to find transcription errors.
 
-A manually transcribed TLA+ relation in Lean is a new artifact. Audit the mapping of each operation, constraint, invariant, failure and fairness condition. A proof about the copy is not automatically a proof about the original model. Bind the reviewed theorem *statement*, hypotheses, transitive axioms, extracted functions and toolchain to each receipt. Reject placeholders, missing functions, hidden trust exceptions, changed hypotheses or an unaccounted backend. A source-level proof does not include compilation to arbitrary hardware by default.
+A manually transcribed Quint relation in Lean is a new artifact. Audit the mapping of each operation, constraint, invariant, failure and fairness condition. A proof about the copy is not automatically a proof about the original model. Bind the reviewed theorem *statement*, hypotheses, transitive axioms, extracted functions and toolchain to each receipt. Reject placeholders, missing functions, hidden trust exceptions, changed hypotheses or an unaccounted backend. A source-level proof does not include compilation to arbitrary hardware by default.
 
 ## Rust verification methods
 
