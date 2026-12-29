@@ -91,5 +91,10 @@ module Delivery {
   action step = { nondet t = Next(state).oneOf(); state' = t }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 357, 14))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => s.phase == "released" and s.epoch == 2 and s.rev == "grader")),
+    assert(seen.exists(s => s.phase == "reviewed" and s.perf == "fail"))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 357, 14, witnesses))
 }

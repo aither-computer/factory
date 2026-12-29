@@ -93,5 +93,17 @@ module Recovery {
   action step = { nondet t = Next(state).oneOf(); state' = t }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 145537, 30))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => s.delivery.phase == "merged" and s.generation == 1 and s.attempt == 2 and
+      s.machine == "two" and s.reports.size() == 2)),
+    assert(seen.exists(s => s.delivery.phase == "checked" and s.generation == 1 and s.attempt == 1 and
+      s.machine == "two" and s.delivery.proof == D::none)),
+    assert(seen.exists(s => s.delivery.phase == "candidate" and s.attempt > Limit)),
+    assert(seen.exists(s => s.generation == 3 and s.reply == "applied" and s.machine != s.writer and
+      s.requests.contains((D::Current(s.delivery), 1, 1)))),
+    assert(seen.exists(s => s.generation == 3 and s.reply == "conflict" and s.requests.contains(s.replayBody) and
+      s.replayBody._1 == D::Current(s.delivery)))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 145537, 30, witnesses))
 }

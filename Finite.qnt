@@ -6,7 +6,8 @@ module Finite {
   // Check edges before discarding previously visited targets. The last round
   // must close the graph, not simply stop at a chosen trace length.
   pure def check(starts: Set[a], succ: (a) => Set[a], holds: (a) => bool,
-                 edge: (a, a) => bool, count: int, depth: int): bool = {
+                 edge: (a, a) => bool, count: int, depth: int,
+                 witnesses: (Set[a]) => bool): bool = {
     val result = range(0, depth).foldl({ seen: Set(), todo: starts, depth: 0 }, (r, i) => {
       if (r.todo == Set()) r else {
         val seen = r.seen.union(r.todo)
@@ -26,7 +27,8 @@ module Finite {
       starts != Set(),
       q::debug("distinct states", result.seen.size()) == count,
       q::debug("depth", result.depth) == depth,
-      result.todo == Set()
+      result.todo == Set(),
+      witnesses(result.seen)
     }
   }
 

@@ -110,5 +110,13 @@ module Handoff {
   }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 1000, 21))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(Set("reservation", "ticket", "inFlight", "started").forall(loss =>
+      seen.exists(s => s.host == "second" and s.epoch == 2 and s.submitted == 2 and
+        s.pool == "free" and s.lostAt == loss))),
+    assert(seen.exists(s => s.lostAt == "started" and s.host == "second" and s.submitted == 1 and s.starts.get(1) == 1)),
+    assert(seen.exists(s => s.late and s.host == "offline" and s.lostAt == "inFlight" and s.running.contains(s.epoch)))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 1000, 21, witnesses))
 }

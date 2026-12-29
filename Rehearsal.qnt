@@ -128,5 +128,19 @@ module Rehearsal {
   action step = { nondet t = Next(state).oneOf(); state' = t }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, edge, 262, 34))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => s.delivery.phase == "merged" and s.reviews.size() == 2 and s.reports.size() == 2 and
+      s.debit == 1)),
+    assert(seen.exists(s => s.turn == 1 and s.evaluation.policy == "manual" and s.evaluation.offered and s.debit == 0)),
+    assert(seen.exists(s => s.turn == 2 and s.delivery.phase == "reviewed" and s.delivery.perf == "fail" and
+      s.evaluation.offered)),
+    assert(seen.exists(s => s.turn == 2 and s.runner.phase == "retired" and s.runner.outcome == "quarantine" and
+      s.evaluation.code == "pending")),
+    assert(seen.exists(s => s.turn == 2 and s.delivery.phase == "reviewed" and s.delivery.perf == "pass" and
+      s.provider == "missing")),
+    assert(seen.exists(s => s.turn == 2 and s.delivery.phase == "reviewed" and s.delivery.perf == "pass" and
+      s.baseMoved))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, edge, 262, 34, witnesses))
 }

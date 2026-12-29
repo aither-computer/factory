@@ -123,5 +123,18 @@ module GitHub {
   }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 1310, 7))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => s.result == "matches" and s.receipt == "lost" and s.actor == "caller" and
+      s.inputs == "original")),
+    assert(seen.exists(s => s.result == "matches" and s.receipt == "lost" and s.actor == "other" and
+      s.inputs == "original")),
+    assert(seen.exists(s => s.result == "inspect" and s.snapshot.available and s.remote == "merged" and
+      not(s.snapshot.merged))),
+    assert(seen.exists(s => s.result == "different" and s.actor == "caller" and s.inputs == "base")),
+    assert(seen.exists(s => s.result == "matches" and s.actor == "caller" and s.inputs == "policy")),
+    assert(seen.exists(s => s.result == "unverified" and not(s.retained) and s.inputs == "original")),
+    assert(seen.exists(s => s.result == "hold" and s.remote == "queued" and s.snapshot.available))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 1310, 7, witnesses))
 }

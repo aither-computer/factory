@@ -119,8 +119,20 @@ module Scheduler {
   }
   val safety = safe(state)
 
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => Held(s) == Set(1, 4) and s.charged == 2)),
+    assert(seen.exists(s => Held(s) == Set(2, 4) and Complete(s) == Set(1))),
+    assert(seen.exists(s => s.phase.get(1) == "draining" and s.phase.get(4) == "active")),
+    assert(seen.exists(s => Complete(s) == Packets and s.expired.get(1) == 1 and s.accepted.get(1) == 2 and
+      s.charged == Budget)),
+    assert(seen.exists(s => Quiescent(s) and s.epoch.get(1) == Limit and s.phase.get(1) == "waiting" and
+      s.epoch.get(2) == 0)),
+    assert(seen.exists(s => Quiescent(s) and Complete(s) == Set(1, 2, 4) and s.expired.get(2) == 1 and
+      s.accepted.get(2) == 2 and s.charged == 6))
+  }
+
   run exhaustiveTest = and {
-    assert(F::check(initial, Next, safe, (s, t) => true, 1423, 16)),
+    assert(F::check(initial, Next, safe, (s, t) => true, 1423, 16, witnesses)),
     assert(F::progress(initial, Next, done, 32))
   }
 }
