@@ -136,5 +136,13 @@ module Identity {
   }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 132, 16))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => s.log.length() == 4 and s.version == 1)),
+    assert(seen.exists(s => s.grant.login == "reviewer" and not(s.used) and not(s.enabled))),
+    assert(seen.exists(s => s.grant.login == "reviewer" and s.enabled and s.grant.epoch < s.version and not(s.used))),
+    assert(seen.exists(s => s.log.length() == 4 and s.last.epoch == 2 and s.last.issued.epoch == 2)),
+    assert(seen.exists(s => s.log.length() == 1 and not(s.enabled) and s.last.epoch == 1))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 132, 16, witnesses))
 }

@@ -96,5 +96,16 @@ module Runner {
   }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 896, 9))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => s.phase == "draining" and s.leader == "ok" and s.child)),
+    assert(seen.exists(s => s.phase == "retired" and s.outcome == "observation")),
+    assert(seen.exists(s => s.phase == "retired" and s.failure == "forced" and s.leader == "ok" and
+      s.sample == "regular" and s.outcome == "quarantine")),
+    assert(seen.exists(s => s.phase == "retired" and s.failure == "oom" and s.leader == "ok" and
+      s.outcome == "quarantine")),
+    assert(seen.exists(s => s.phase == "retired" and s.leader == "absent" and s.controls != Required and
+      s.outcome == "quarantine"))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 896, 9, witnesses))
 }

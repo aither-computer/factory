@@ -13,6 +13,22 @@ The question is whether any allowed interleaving in this small model admits an i
 - One evaluation slot, with any number of interruptions. Three final outcomes abstract a complete pass, correct work with failed performance and incomplete evidence. The reviewer can approve correct work despite a cost failure; the integration gate must still refuse it. Incomplete work cannot obtain approval. A failed submission needs a separate decision outside this model.
 - Independent roles are abstract guards. A review represents the required review bundle. Only `Authorize` models a distinct release decision. Actual identities, time, artifact formats, provider authenticity and protection settings are not modeled.
 
+## Automated checks
+
+[Verify Factory](.github/workflows/verify.yml) defines two read-only jobs for pull requests and pushes to `main`. Run the same checks from the checkout root on Linux x86-64 with Python 3.10+, GNU coreutils and the pinned tools:
+
+```sh
+nix shell github:NixOS/nixpkgs/c4761e97a7a1219b83355ea42658cecc5f6d9b40#quint --command python3 -B ci/quint.py
+# Set LEAN to the verified 4.36.0 binary as described in Replay evaluation.
+LEAN=/absolute/path/to/bin/lean python3 ci/lean.py
+```
+
+With Quint already on `PATH`, `python3 -B ci/quint.py Delivery Integration` selects just those models and the shared cycle test. The full run requires a [fault inventory](ci/faults.py) entry for every model. Each `exhaustiveTest` checks the witnesses below on the same reachable set as the baseline. Integration also rules out the stale merge. A timeout, missing test, stale mutation or unexpected diagnostic fails the job.
+
+Each fault changes one decision in scratch. For a state or edge fault, the [runner](ci/quint.py) requires a counterexample rejected by **both** the aggregate check and the indicated detector on the same state or transition. It labels the corresponding assertion in the disposable test. The scheduler stutter control must instead fail the progress check after graph closure. A red test by itself is never evidence that the intended fault was detected.
+
+The [Lean check](ci/lean.py) checks the types and axiom reports of all five named theorems. It also verifies that two deliberately broken definitions admit the wrong decisions and that the corresponding proofs fail. Review the definitions and the assumptions separately: these are regression checks in the proposed checkout, not an independent grader or authorization to merge.
+
 ## Replay
 
 Use [Quint](https://quint-lang.org/) **0.35.0** with its **0.8.0 Rust evaluator** and GNU coreutils on Linux. With Nix, `nix shell github:NixOS/nixpkgs/c4761e97a7a1219b83355ea42658cecc5f6d9b40#quint` provides this pair. No external solver or consumer checkout is required. From the checkout root, define this shell function once. The first argument selects the model; optional filenames open **only the disposable copies** for editing before the test. Keep the module names and their relative imports intact.
@@ -61,7 +77,7 @@ Require the unmodified test to pass first (all seven invariants for Delivery). R
 
 **Faults.** Use a fresh copy per change, for example `replay Delivery Delivery.qnt`. Change only the indicated behavior, not the detector. For an unambiguous diagnosis, replace the body of `safe(s)` in the model under test with the named predicate alone, for example `pure def safe(s: State): bool = Fenced(s)`. For a transition detector isolate it in `edge(s, t)` instead. Check the diagnostic state or pair against the named violation. A parse or type error, timeout, unrelated violation, changed graph totals or arbitrary nonzero exit does **not** count.
 
-**Reachability.** Use a fresh copy per witness, without a fault unless stated. Replace the body of `safe(s)` with `not(P)` for the listed condition `P`. For example, in `replay Delivery Delivery.qnt` use:
+**Reachability.** The automatic checks require witnesses directly. To inspect a particular state, use a fresh copy per witness, without a fault unless stated. Replace the body of `safe(s)` with `not(P)` for the listed condition `P`. For example, in `replay Delivery Delivery.qnt` use:
 
 ```quint
 pure def safe(s: State): bool = not(s.phase == "reviewed" and s.perf == "fail")

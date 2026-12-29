@@ -1,0 +1,44 @@
+name: Verify Factory
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quint:
+    name: Quint models and controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Check every finite graph, witness and fault
+        run: nix shell github:NixOS/nixpkgs/c4761e97a7a1219b83355ea42658cecc5f6d9b40#quint --command python3 -B ci/quint.py
+
+  lean:
+    name: Lean proofs and controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify Lean 4.36.0 and check both proofs
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean.tar.zst
+          export LEAN="$RUNNER_TEMP/lean-4.36.0-linux/bin/lean"
+          python3 "$GITHUB_WORKSPACE/ci/lean.py"

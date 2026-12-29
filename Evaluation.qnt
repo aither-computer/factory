@@ -133,5 +133,14 @@ module Evaluation {
   }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, edge, 688, 6))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => Eligible(s) and s.challenge == "boundary")),
+    assert(seen.exists(s => s.code == "invalid_reference" and s.challenge == "mixed")),
+    assert(seen.exists(s => s.code == "divergence" and s.challenge == "fasterWrong" and s.claims == 1)),
+    assert(seen.exists(s => s.code == "regression" and s.claims == 1 and s.generation == 2)),
+    assert(seen.exists(s => s.offered and s.generation == 2 and s.claims == 0)),
+    assert(seen.exists(s => s.policy == "exhausted" and s.offered and s.claims == 0))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, edge, 688, 6, witnesses))
 }

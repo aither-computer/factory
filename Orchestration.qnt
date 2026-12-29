@@ -123,5 +123,17 @@ module Orchestration {
   }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 6018, 15))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => Live(s) == Set("verify", "review") and s.source.get("verify") == "direct" and
+      s.source.get("review") == "pinned")),
+    assert(seen.exists(s => eligible(s) and s.selected.get("review") == "examiner" and
+      s.selected.get("verify") == "alternate")),
+    assert(seen.exists(s => s.generation == 2 and s.prior == Roles and eligible(s) and s.charged == Limit)),
+    assert(seen.exists(s => s.active == "overfit" and s.sample == "hiddenFault" and s.done == Roles and
+      not(eligible(s)))),
+    assert(seen.exists(s => s.active == "tighter" and s.sample == "newFault" and s.done == Roles and not(eligible(s)))),
+    assert(seen.exists(s => s.generation == 2 and s.prior == Roles and s.done == Set() and not(eligible(s))))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 6018, 15, witnesses))
 }

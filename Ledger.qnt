@@ -124,5 +124,16 @@ module Ledger {
   }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 321, 11))
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => if (s.history.length() == 1) s.pending.get("B").role == "issuer" and
+      s.pending.get("B").previous == 0 and s.history.nth(0).id == "A" else false)),
+    assert(seen.exists(s => s.recovery == "hold" and s.history.length() == 1 and s.mirror == Empty and
+      s.copy == s.history)),
+    assert(seen.exists(s => s.response == "receipt" and s.history.length() == 2 and s.query.previous == 0)),
+    assert(seen.exists(s => s.response == "conflict")),
+    assert(seen.exists(s => s.recovery == "quarantine" and s.history.length() > s.mirror.length())),
+    assert(seen.exists(s => s.recovery == "hold" and s.mirror.length() > s.copy.length()))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, (s, t) => true, 321, 11, witnesses))
 }

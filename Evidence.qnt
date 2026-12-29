@@ -149,8 +149,13 @@ module Evidence {
   }
   val safety = safe(state)
 
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => s.phase == "finished" and s.change == "compiler" and s.decision == "pass" and
+      s.kept == Set("law", "oracle")))
+  }
+
   run exhaustiveTest = and {
-    assert(F::check(initial, Next, safe, (s, t) => true, 58, 4)),
+    assert(F::check(initial, Next, safe, (s, t) => true, 58, 4, witnesses)),
     assert(F::progress(initial, Next, done, 8))
   }
 }

@@ -8,6 +8,10 @@ A way to decide whether a software change deserves to ship. Designed for [Priory
 
 **Before commissioning automation:** read the [readiness decision](readiness.md) and [replay a failure through repair and integration](models.md#repair-rehearsal). A model witness is not permission to dispatch.
 
+## Verify a change
+
+[Run the PR checks locally](models.md#automated-checks): `python3 -B ci/quint.py` checks the finite graphs and fault controls; `python3 ci/lean.py` checks the cost and policy proofs. These checks exercise the design, not a deployed controller.
+
 ## Try to break it
 
 A worker loses its assignment while offline. A second machine takes over. The first worker reconnects with an excellent result. Should we use it?

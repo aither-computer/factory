@@ -78,5 +78,17 @@ module Integration {
   action step = { nondet t = Next(state).oneOf(); state' = t }
   val safety = safe(state)
 
-  run exhaustiveTest = assert(F::check(initial, Next, safe, edge, 9141, 17))
+  pure def NoStaleMerge(s: State): bool = not(s.delivery.phase == "merged" and s.changedAt == "reviewed" and
+      s.evidence.retry == "old" and s.evidence.decision == "insufficient")
+
+  pure def witnesses(seen: Set[State]): bool = and {
+    assert(seen.exists(s => s.delivery.phase == "released" and s.changedAt == "reviewed" and
+      s.evidence.change == "compiler" and s.evidence.retry == "recheck")),
+    assert(seen.exists(s => s.delivery.phase == "checked" and s.changedAt == "running" and
+      s.evidence.retry == "old" and s.evidence.decision == "insufficient")),
+    assert(seen.exists(s => s.delivery.phase == "reviewed" and s.changedAt == "checked" and s.delivery.perf == "fail")),
+    assert(seen.forall(NoStaleMerge))
+  }
+
+  run exhaustiveTest = assert(F::check(initial, Next, safe, edge, 9141, 17, witnesses))
 }
