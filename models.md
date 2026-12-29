@@ -2,7 +2,7 @@
 
 [Delivery](#bounds) exercises ownership, integration and release. [Evidence](#evidence-reconciliation) exercises the smaller decision inside a protected evaluation. [Integration](#integration) checks their handoff. [Recovery](#recovery) tests what happens when the same source identity comes back.
 
-[Delivery.tla](Delivery.tla) · [Delivery.cfg](Delivery.cfg) · [run record](https://github.com/aither-computer/factory/issues/1)
+[Delivery.qnt](Delivery.qnt) · [historical run record](https://github.com/aither-computer/factory/issues/1)
 
 The question is whether any allowed interleaving in this small model admits an invalid decision. In particular a worker can reconnect under its **own** identity after expiry. Checking only its name is not enough.
 
@@ -15,19 +15,59 @@ The question is whether any allowed interleaving in this small model admits an i
 
 ## Replay
 
-Use JDK 21 and the [TLA+ tools 1.8.0 JAR](https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar). Set `TLA_JAR` to its absolute path. Its SHA-256 in base64 is `ts08NZ1rn17or2aZ+44Oh2Bsu/9kSVT755/Y9LaNpvc=`. Run from this checkout on Linux with a disposable copy:
+Use [Quint](https://quint-lang.org/) **0.35.0** with its **0.8.0 Rust evaluator** and GNU coreutils on Linux. With Nix, `nix shell github:NixOS/nixpkgs/c4761e97a7a1219b83355ea42658cecc5f6d9b40#quint` provides this pair. No external solver or consumer checkout is required. From the checkout root, define this shell function once. The first argument selects the model; optional filenames open **only the disposable copies** for editing before the test. Keep the module names and their relative imports intact.
 
 ```sh
-set -eu
-test "$(openssl dgst -sha256 -binary "$TLA_JAR" | openssl base64 -A)" = 'ts08NZ1rn17or2aZ+44Oh2Bsu/9kSVT755/Y9LaNpvc='
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Delivery.tla Delivery.cfg "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Delivery.cfg Delivery.tla
+quint --version
+replay() (
+  set -eu
+  model=$1
+  shift
+  limit=60s
+  if [ "$model" = Recovery ]; then limit=180s; fi
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  cp ./*.qnt "$work/"
+  cd "$work"
+  if [ "$#" -gt 0 ]; then "${EDITOR:-vi}" "$@"; fi
+  timeout -k 1s "$limit" quint test "$model.qnt" --backend=rust --max-samples=1 --verbosity=3 --match='^exhaustiveTest$'
+)
+replay Delivery
 ```
 
-All seven invariants must pass. Record the tool version, input revision, distinct states, depth and status. Repeat with one fault at a time in a fresh copy, using the same limits. A parse failure, unrelated invariant or timeout is not a detected fault. Preserve the first divergent transition, not just an exit code.
+Require a passing `exhaustiveTest`, not just a zero exit. Quint also runs imported tests with the same local name. For a composition probe inspect the unqualified result, not just a component such as `D::exhaustiveTest`. Run `quint test Finite.qnt --backend=rust --max-samples=1` separately to exercise the progress checker against a cycle and a stalled state. For comparison or rollback, use the entire [pre-Quint revision](https://github.com/aither-computer/factory/tree/1aaca3b2e3c233f5226aa719fbf68971cec26605) in a separate checkout with **its** procedures. Do not combine modules, configurations or receipts across revisions.
+
+`exhaustiveTest` is one deterministic test, not one random execution. [Finite.qnt](Finite.qnt) starts with every member of `initial`, checks `safe(s)` and requires a nonempty `Next(s)` for every reachable state. Where defined, `edge(s, t)` must hold for **every** successor, even a previously visited one. Breadth-first search must reach a fixed point and match both totals below. Depth counts the initial layer as one. These are comparison baselines from the earlier TLC runs, not receipts for a new run.
+
+| Replay | Distinct states | Depth |
+| --- | ---: | ---: |
+| `replay Delivery` | 357 | 14 |
+| `replay Evidence` | 58 | 4 |
+| `replay Integration` | 9,141 | 17 |
+| `replay Recovery` | 145,537 | 30 |
+| `replay GitHub` | 1,310 | 7 |
+| `replay Ledger` | 321 | 11 |
+| `replay Identity` | 132 | 16 |
+| `replay Scheduler` | 1,423 | 16 |
+| `replay Handoff` | 1,000 | 21 |
+| `replay Runner` | 896 | 9 |
+| `replay Evaluation` | 688 | 6 |
+| `replay Orchestration` | 6,018 | 15 |
+| `replay Rehearsal` | 262 | 34 |
+
+For Evidence and Scheduler, a separate frontier tracks paths that have **not yet** reached `done(s)`. Under weak fairness of the whole next step, discard self-loops but keep revisits across rounds. Every unfinished state must have a non-stuttering move; a stuck state stays in the frontier. It must empty within the finite step allowance. This is not a fairness guarantee for individual actions or for an external service.
+
+Require the unmodified test to pass first (all seven invariants for Delivery). Record the revision, model, tool versions, distinct states, depth and status. For an optional **sampled** trace, run `quint run Delivery.qnt --invariant=safety --backend=rust --max-samples=100 --max-steps=40` in a fresh copy of the modules. Substitute another model as needed. Simulation does not replace the graph, edge or progress checks.
+
+**Faults.** Use a fresh copy per change, for example `replay Delivery Delivery.qnt`. Change only the indicated behavior, not the detector. For an unambiguous diagnosis, replace the body of `safe(s)` in the model under test with the named predicate alone, for example `pure def safe(s: State): bool = Fenced(s)`. For a transition detector isolate it in `edge(s, t)` instead. Check the diagnostic state or pair against the named violation. A parse or type error, timeout, unrelated violation, changed graph totals or arbitrary nonzero exit does **not** count.
+
+**Reachability.** Use a fresh copy per witness, without a fault unless stated. Replace the body of `safe(s)` with `not(P)` for the listed condition `P`. For example, in `replay Delivery Delivery.qnt` use:
+
+```quint
+pure def safe(s: State): bool = not(s.phase == "reviewed" and s.perf == "fail")
+```
+
+Require an unsafe state satisfying `P`; a passing test means the witness was not reached. For a forbidden witness require the opposite. Keep the original edge and progress checks. Save the diagnostic before discarding the copy. To recover a full prefix from a reported state, retain each breadth-first frontier in a diagnostic copy of `Finite.check`. From the failing state choose a predecessor in the preceding frontier whose `Next` contains it, repeating back to `initial`. Reverse the sequence and append the target for an edge failure. Record the first divergent transition, not just the exit status.
 
 ## Faults
 
@@ -36,23 +76,23 @@ All seven invariants must pass. Record the tool version, input revision, distinc
 | In `Claim`, remove the empty-live-set guard | `Exclusive`: a different worker claims the live packet |
 | In `Submit`, remove the epoch comparison | `Fenced`: the same principal presents its old ticket after reacquiring |
 | In `Start`, remove the author exclusion | `Independent`: author starts its own evaluation |
-| In `Finish`, drop `run = Current` | `Fresh`: an old job finishes after a change |
+| In `Finish`, drop `s.job == Current(s)` | `Fresh`: an old job finishes after a change |
 | In `Change`, preserve `approval` rather than clearing it | `Fresh`: an approval survives a revision change |
-| In `Review`, drop `proof = Current` | `Complete`: incomplete evidence receives approval |
+| In `Review`, drop `s.proof == Current(s)` | `Complete`: incomplete evidence receives approval |
 | In `Merge`, remove the performance guard | `Qualified`: a slow candidate merges |
 | In `Release`, remove the grant guard | `SeparateRelease`: a merge becomes a publication without a grant |
 
 ## Reachability and limits
 
-Check that the guards have not made success impossible. In a disposable copy insert `NoRecovery == ~(phase = "released" /\ epoch = 2 /\ rev = "grader")` before the final module separator and append `INVARIANT NoRecovery` to the configuration. Expect a counterexample showing a released **new** revision after transfer, evaluation, review, merge and authorization. Similarly, `NoFailure == ~(phase = "reviewed" /\ perf = "fail")` must have a witness; this is where the extra cost gate matters. These are intentional reachability probes, not requirements of the protocol.
+Check that the guards have not made success impossible. Probe `s.phase == "released" and s.epoch == 2 and s.rev == "grader"` for a released **new** revision after transfer, evaluation, review, merge and authorization. Separately probe `s.phase == "reviewed" and s.perf == "fail"` as in [Replay](#replay); this is where the extra cost gate matters. These are intentional reachability probes, not requirements of the protocol.
 
 Stuttering is allowed even when progress is possible. A service may remain unavailable forever. **This is a safety model, not a proof of liveness.** For a progress claim, assume finite changes, eventual availability, fair scheduling and bounded evaluation; account separately for an owner who never authorizes release. To generalize, prove epoch monotonicity and exclusive ownership for arbitrary workers and retries, simulate each durable operation, and model concurrent packets, ambiguous writes and recovery from persisted state. Then test the real access controls and classify residual trust before any automation.
 
 ## Evidence reconciliation
 
-[Evidence.tla](Evidence.tla) · [Evidence.cfg](Evidence.cfg) · [run record](https://github.com/aither-computer/factory/issues/2)
+[Evidence.qnt](Evidence.qnt) · [historical run record](https://github.com/aither-computer/factory/issues/2)
 
-Use the [replay procedure](#replay) with `Evidence.tla` and `Evidence.cfg` in place of `Delivery.tla` and `Delivery.cfg` in both commands. The [registry](registry.md) has already resolved one nonempty four-slot manifest. Input and issuer names stand for identities authenticated outside this model. It does not parse files, establish producer authenticity, check a mathematical claim or select an authorized revision.
+Run `replay Evidence` using the [replay procedure](#replay), then `replay Evidence Evidence.qnt` per control. The [registry](registry.md) has already resolved one nonempty four-slot manifest. Input and issuer names stand for identities authenticated outside this model. It does not parse files, establish producer authenticity, check a mathematical claim or select an authorized revision.
 
 The thirteen starting scenarios include a valid bundle in two orders, another project, stale input, wrong issuer, old attempt, omitted slot, extra duplicate, extra unknown ID, duplicate replacing a required ID, empty report, a scientific fault and a lost job. Independent reports may arrive in either of the two modeled orders. Only the two valid cases can proceed to a revision change. Each change tries the old bundle, an incomplete replacement and a newly evaluated bundle that retains only eligible inputs.
 
@@ -71,11 +111,11 @@ The thirteen starting scenarios include a valid bundle in two orders, another pr
 | Trust unknown coverage as an unrelated input | `ExactReuse` because nothing may be retained |
 | Use the original input expectations when regrading | `Regraded` on a replayed or rebuilt bundle |
 
-To check successful recovery, insert `NoRebuild == ~(phase = "finished" /\ change = "compiler" /\ decision = "pass" /\ kept = {"law", "oracle"})` before the module separator and append `INVARIANT NoRebuild` to a disposable configuration. Expect a counterexample at the rebuilt decision. For the general case prove that invalidation computes the least dependency-closed set, all accepted slots are present exactly once and are current, and every finite local reconciliation terminates. Reuse and successful integration are separate judgments.
+Probe `s.phase == "finished" and s.change == "compiler" and s.decision == "pass" and s.kept == Set("law", "oracle")`. Expect a counterexample at the rebuilt decision. For the general case prove that invalidation computes the least dependency-closed set, all accepted slots are present exactly once and are current, and every finite local reconciliation terminates. Reuse and successful integration are separate judgments.
 
 ## Integration
 
-[Integration.tla](Integration.tla) · [Integration.cfg](Integration.cfg) · [run record](https://github.com/aither-computer/factory/issues/3)
+[Integration.qnt](Integration.qnt) · [historical run record](https://github.com/aither-computer/factory/issues/3)
 
 A passing report from Monday can arrive on Tuesday, just after a new evaluation starts. Clearing Monday’s approval is necessary but insufficient. If the consumer attaches an old success to whichever job is running, even a perfectly functioning grader and a delivery workflow with current-looking checks can disagree about what was approved.
 
@@ -96,9 +136,9 @@ sequenceDiagram
     D->>D: Require fresh proof, performance and review
 ```
 
-**The handoff.** `Evaluate` uses `Evidence.Check` or `Evidence.Recheck`. It saves an immutable report with the submission ticket, integration revision, dependency change and verdict. `Receive` is a separate transition. It may consume only a report for that exact subject. A non-pass maps to `Delivery.Finish("incomplete")` without discarding the original diagnostic. For a pass the performance outcome remains independent: `slow` can reach review but not merge.
+**The handoff.** `Evaluate` uses Evidence’s `Check` or `Recheck`. It saves an immutable report with the submission ticket, integration revision, dependency change and verdict. `Receive` is a separate transition. It may consume only a report for that exact subject. A non-pass calls Delivery’s `Finish` with `"incomplete"` without discarding the original diagnostic. For a pass the performance outcome remains independent: `slow` can reach review but not merge.
 
-`Invalidate` pairs `Delivery.Change` with `Evidence.Reopen` in one abstract step. It retains old reports in the store. A running obsolete job must be interrupted before replacement grading. No pruning, arrival-order guarantee or assumption that the old job stopped sending messages is needed. The atomic change is a requirement on a future implementation, **not** evidence that two GitHub writes are atomic.
+`Invalidate` pairs Delivery’s `Change` with Evidence’s `Reopen` in one abstract step. It retains old reports in the store. A running obsolete job must be interrupted before replacement grading. No pruning, arrival-order guarantee or assumption that the old job stopped sending messages is needed. The atomic change is a requirement on a future implementation, **not** evidence that two GitHub writes are atomic.
 
 **Scope.** One packet, at most one accepted initial evaluation and one invalidation, with the same two worker identities and lease bounds as Delivery. Cross each delivery change (head, base, contract, grader) with each evidence impact (compiler, fixture, contract, unknown). These axes are independent test labels, not a policy for inferring safe reuse. The exercise permits changes after a passing grade, including before its report is consumed, after consumption and after review. It excludes failed-attempt repairs, changes before the first verdict, multiple concurrent packets and reuse of a subject after rollback. Interruptions before a verdict produce no report. The subject tuple is unique here only because revisions never repeat; production still needs an authenticated attempt ID, full immutable subject and conditional writes.
 
@@ -106,37 +146,26 @@ sequenceDiagram
 
 ### Replay the handoff
 
-Use the same checked JAR and limits as [the first replay](#replay). From the checkout, provide all three modules to TLC:
-
-```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Delivery.tla Evidence.tla Integration.tla Integration.cfg "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Integration.cfg Integration.tla
-```
-
-Use fresh temporary copies for the following single changes. The first divergent transition, not merely the process status, is the evidence.
+Run `replay Integration` as in [Replay](#replay), then `replay Integration Integration.qnt` per probe. For the fault in the imported component use `replay Integration Delivery.qnt Integration.qnt`. The first divergent transition, not merely the process status, is the evidence.
 
 | Fault | Expected detector |
 | --- | --- |
-| Remove `msg.subject = Subject` in `Receive` | `CurrentReport` when the prior report is consumed by the replacement run |
-| Replace the non-pass branch of `Finish` in `Receive` with `cost` | `CurrentReport` when a failed evaluation grants proof credit |
-| In `Invalidate`, replace `Change(r)` with `UNCHANGED vars` but keep `E!Reopen(d)` | `Withdrawn` or `CurrentReport` after a checked or reviewed subject changes |
-| In the temporary `Delivery.tla`, remove the performance guard in `Merge` | `Qualified` when a slow result reaches integration |
+| In `Receive`, replace `msg.subject == subject(s)` with `true` | `CurrentReport` when the prior report is consumed by the replacement run |
+| Pass `cost` to `D::Finish` even for a non-pass in `Receive` | `CurrentReport` when a failed evaluation grants proof credit |
+| In `Invalidate`, replace `D::Change(s.delivery, r)` with `Set(s.delivery)` but still reopen the evidence | `Withdrawn` or `CurrentReport` after a checked or reviewed subject changes |
+| In the temporary `Delivery.qnt`, remove the performance guard in `Merge` | `D::Qualified(s.delivery)` when a slow result reaches integration |
 
-A baseline that simply blocks every merge is not useful. In a separate disposable copy add the negation of each witness below as an invariant, one at a time. Require a counterexample, retaining the complete prefix.
+A baseline that simply blocks every merge is not useful. Probe each condition separately, retaining the complete prefix.
 
-- `phase = "released" /\ changedAt = "reviewed" /\ change = "compiler" /\ retry = "recheck"`: a fresh pass, cost, review and release grant can replace the withdrawn decision.
-- `phase = "checked" /\ changedAt = "running" /\ retry = "old" /\ decision = "insufficient"`: an interrupted job can be replaced, but a stale bundle cannot supply proof.
-- `phase = "reviewed" /\ changedAt = "checked" /\ perf = "fail"`: replacement review is possible despite a cost failure; the merge gate matters.
+- `s.delivery.phase == "released" and s.changedAt == "reviewed" and s.evidence.change == "compiler" and s.evidence.retry == "recheck"`: a fresh pass, cost, review and release grant can replace the withdrawn decision.
+- `s.delivery.phase == "checked" and s.changedAt == "running" and s.evidence.retry == "old" and s.evidence.decision == "insufficient"`: an interrupted job can be replaced, but a stale bundle cannot supply proof.
+- `s.delivery.phase == "reviewed" and s.changedAt == "checked" and s.delivery.perf == "fail"`: replacement review is possible despite a cost failure; the merge gate matters.
 
-For a stronger diagnostic, isolate a **forbidden** witness: `phase = "merged" /\ changedAt = "reviewed" /\ retry = "old" /\ decision = "insufficient"`. Check its negation alone alongside the two projection properties, first unmodified and then in the copy missing the subject check. Only the faulty copy should reach this merge. The projection properties alone do not express cross-component agreement. Never replace the baseline configuration with this diagnostic.
+For a stronger diagnostic, isolate a **forbidden** witness: `s.delivery.phase == "merged" and s.changedAt == "reviewed" and s.evidence.retry == "old" and s.evidence.decision == "insufficient"`. Check its negation alone alongside the two projection properties, first unmodified and then in the copy missing the subject check. Only the faulty copy should reach this merge. The projection properties alone do not express cross-component agreement. Never replace the baseline test with this diagnostic.
 
 ## Recovery
 
-[Recovery.tla](Recovery.tla) · [Recovery.cfg](Recovery.cfg) · [run record](https://github.com/aither-computer/factory/issues/4)
+[Recovery.qnt](Recovery.qnt) · [historical run record](https://github.com/aither-computer/factory/issues/4)
 
 A second machine can see the same source, same account and even the same attempt number as the first. None tells it whether a queued result is still authorized. The full key here is `(submission, source, generation, attempt)`. A generation is an authority-issued version of the frozen inputs, not a hash of their contents. The [recovery table](protocol.md#assignment-and-recovery) describes what an operator may do.
 
@@ -166,39 +195,28 @@ sequenceDiagram
 
 ### Replay recovery
 
-Use the [checked TLC JAR](#replay) from the checkout root:
-
-```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Delivery.tla Recovery.tla Recovery.cfg "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Recovery.cfg Recovery.tla
-```
-
-Use a fresh disposable copy per fault. Require a violation of the named invariant, not just a nonzero exit.
+Run `replay Recovery` as in [Replay](#replay) with the longer 180-second limit. Use `replay Recovery Recovery.qnt` per control. Require the named violation, not just a nonzero exit.
 
 | Single fault | Expected first detector |
 | --- | --- |
-| Remove `m[1][3] = attempt` from `Accept` | `CurrentEvidence` on the second attempt at the same source |
-| Remove `m[1][2] = generation` from `Accept` | `CurrentEvidence` after returning to the original source |
-| Replace `q = Tag` in `Apply` with `q[1] = Current` | `CurrentWrite` on a queued pre-rollback request |
-| Remove the `attempt <= Limit` guard on `Start` | `WithinBudget` on the third start |
+| Remove only `m._1._3 == s.attempt` in `Accept` | `CurrentEvidence` on the second attempt at the same source |
+| Remove only `m._1._2 == s.generation` in `Accept` | `CurrentEvidence` after returning to the original source |
+| In `Apply`, replace `q == tag(s)` with `q._1 == D::Current(s.delivery)` | `CurrentWrite` on a queued pre-rollback request |
+| In `Prepare`, remove the `s.attempt <= Limit` guard on `D::Start` | `WithinBudget` on the third start |
 | Increment `effects` in `Replay` | `SingleEffect` on a duplicated write |
 | Return `"applied"` for every `Replay` | `ReplayResult` on a conflicting body |
 
-To check that recovery is reachable, insert `NotReached == ~(predicate)` before the final separator, append `INVARIANT NotReached` to the configuration and require a counterexample for each predicate separately:
+Probe each conjunction separately. In the last two, the current subject is the pair `(s.delivery.submitted, s.delivery.rev)`, **not** the full tag.
 
-- `phase = "merged" /\ generation = 1 /\ attempt = 2 /\ machine = "two" /\ Cardinality(reports) = 2` — interrupted with a report buffered, then completed on identical source.
-- `phase = "checked" /\ generation = 1 /\ attempt = 1 /\ machine = "two" /\ proof = None` — a durable non-pass survived transfer.
-- `phase = "candidate" /\ attempt > Limit` — interruption exhausted the budget.
-- `generation = 3 /\ reply = "applied" /\ machine # writer /\ <<Current, 1, 1>> \in requests` — rollback, renewed approval and lost-response recovery on another machine.
-- `generation = 3 /\ reply = "conflict" /\ replayBody \in requests /\ replayBody[1] = Current` — same source, different authorized operation body.
+- `s.delivery.phase == "merged" and s.generation == 1 and s.attempt == 2 and s.machine == "two" and s.reports.size() == 2` — interrupted with a report buffered, then completed on identical source.
+- `s.delivery.phase == "checked" and s.generation == 1 and s.attempt == 1 and s.machine == "two" and s.delivery.proof == D::none` — a durable non-pass survived transfer.
+- `s.delivery.phase == "candidate" and s.attempt > Limit` — interruption exhausted the budget.
+- `s.generation == 3 and s.reply == "applied" and s.machine != s.writer and s.requests.contains((D::Current(s.delivery), 1, 1))` — rollback, renewed approval and lost-response recovery on another machine.
+- `s.generation == 3 and s.reply == "conflict" and s.requests.contains(s.replayBody) and s.replayBody._1 == D::Current(s.delivery)` — same source, different authorized operation body.
 
 ## GitHub boundary
 
-[GitHub.tla](GitHub.tla) · [GitHub.cfg](GitHub.cfg) · [operator procedure](protocol.md#github-after-a-lost-response) · [run record](https://github.com/aither-computer/factory/issues/5)
+[GitHub.qnt](GitHub.qnt) · [operator procedure](protocol.md#github-after-a-lost-response) · [historical run record](https://github.com/aither-computer/factory/issues/5)
 
 Recovery’s atomic journal is a specification of the desired service, not an assumption we can make about GitHub. Start after a request has left the first machine. `Land`, `Record` and `Crash` are separate actions. Losing the first machine does not prevent an in-flight operation from completing.
 
@@ -231,32 +249,21 @@ sequenceDiagram
 
 ### Replay the boundary
 
-Use the [checked JAR](#replay) in a disposable directory:
-
-```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp GitHub.tla GitHub.cfg "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config GitHub.cfg GitHub.tla
-```
-
-In separate temporary copies, remove the `~s.merged` branch (`NoGuess`), return `"retry"` for unavailable reads (`NoGuess`), ignore `s.tree` or `retained` (`SoundMatch`), or remove `inputs # "head"` in `Land` (`HeadGuard`). Each must fail at its named detector. To test a claim rather than change the model, add `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` in the disposable configuration. Require a counterexample for each:
+Run `replay GitHub` as in [Replay](#replay), then `replay GitHub GitHub.qnt` per control. In `Classify`, remove the `not(view.merged)` branch (`NoGuess`), return `"retry"` for unavailable reads (`NoGuess`), or ignore `view.tree` or `retained` separately (`SoundMatch`). In `Land`, remove `s.inputs != "head"` (`HeadGuard`). Each must fail at its named detector. Probe these witnesses without changing the transitions:
 
 | Predicate | What the trace demonstrates |
 | --- | --- |
-| `result = "matches" /\ receipt = "lost" /\ actor = "caller" /\ inputs = "original"` | Request succeeded before the crash, no receipt |
-| `result = "matches" /\ receipt = "lost" /\ actor = "other" /\ inputs = "original"` | Same observable facts, different cause |
-| `result = "inspect" /\ snapshot.available /\ remote = "merged" /\ ~snapshot.merged` | A negative read went stale before the decision |
-| `result = "different" /\ actor = "caller" /\ inputs = "base"` | Head-only guard allowed the wrong base |
-| `result = "matches" /\ actor = "caller" /\ inputs = "policy"` | Git facts do not establish approval freshness |
-| `result = "unverified" /\ ~retained /\ inputs = "original"` | A missing checkpoint prevents comparison |
-| `result = "hold" /\ remote = "queued" /\ snapshot.available` | Queue admission is not a merge |
+| `s.result == "matches" and s.receipt == "lost" and s.actor == "caller" and s.inputs == "original"` | Request succeeded before the crash, no receipt |
+| `s.result == "matches" and s.receipt == "lost" and s.actor == "other" and s.inputs == "original"` | Same observable facts, different cause |
+| `s.result == "inspect" and s.snapshot.available and s.remote == "merged" and not(s.snapshot.merged)` | A negative read went stale before the decision |
+| `s.result == "different" and s.actor == "caller" and s.inputs == "base"` | Head-only guard allowed the wrong base |
+| `s.result == "matches" and s.actor == "caller" and s.inputs == "policy"` | Git facts do not establish approval freshness |
+| `s.result == "unverified" and not(s.retained) and s.inputs == "original"` | A missing checkpoint prevents comparison |
+| `s.result == "hold" and s.remote == "queued" and s.snapshot.available` | Queue admission is not a merge |
 
 ## Ledger
 
-[Ledger.tla](Ledger.tla) · [Ledger.cfg](Ledger.cfg) · [storage decision](ledger.md) · [run record](https://github.com/aither-computer/factory/issues/6)
+[Ledger.qnt](Ledger.qnt) · [storage decision](ledger.md) · [historical run record](https://github.com/aither-computer/factory/issues/6)
 
 Can two proposals based on the same prefix both win? `Prepare` records the observed position. `Commit` checks it at append, not at preparation. The immutable event is also its receipt. `Abort` discards only volatile state, never a committed record. Both old and new requests can arrive while a publisher advances `mirror` one event at a time. `Reconnect` discards both clients’ local state and freezes a read cut. `Inspect` compares the complete observed sequence against a separately trusted mirror. A known restore goes to quarantine even when all visible records agree. `Lookup` tests exact and conflicting receipt requests after alignment.
 
@@ -264,18 +271,7 @@ The model uses two operation IDs, one project and one incarnation. A worker may 
 
 ### Replay the ledger
 
-Use the [checked JAR](#replay) from the checkout:
-
-```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Ledger.tla Ledger.cfg "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Ledger.cfg Ledger.tla
-```
-
-Make one change per disposable copy. Require the indicated violation.
+Run `replay Ledger` as in [Replay](#replay), then `replay Ledger Ledger.qnt` per control. Require the indicated violation.
 
 | Fault | Detector |
 | --- | --- |
@@ -287,18 +283,18 @@ Make one change per disposable copy. Require the indicated violation.
 | Compare only lengths in `Inspect` | `SafeView` on a substituted record |
 | Skip the restore quarantine in `Inspect` | `SafeView` on a restored image |
 
-To check reachability, insert `NotReached == ~(predicate)` before the final separator and append `INVARIANT NotReached` to the temporary configuration. Require a counterexample per predicate.
+Probe these conditions one at a time:
 
-- `Len(history) = 1 /\ pending["B"].role = "issuer" /\ pending["B"].previous = 0 /\ history[1].id = "A"` — one stale contender remains after a win.
-- `recovery = "hold" /\ Len(history) = 1 /\ mirror = Empty /\ copy = history` — committed but unpublished.
-- `response = "receipt" /\ Len(history) = 2 /\ query.previous = 0` — a new machine recovers the first receipt after another append.
-- `response = "conflict"` — same ID, changed request.
-- `recovery = "quarantine" /\ Len(history) > Len(mirror)` — a restored prefix cannot become the live writer.
-- `recovery = "hold" /\ Len(mirror) > Len(copy)` — truncation below the last witness.
+- `if (s.history.length() == 1) s.pending.get("B").role == "issuer" and s.pending.get("B").previous == 0 and s.history.nth(0).id == "A" else false` — one stale contender remains after a win.
+- `s.recovery == "hold" and s.history.length() == 1 and s.mirror == Empty and s.copy == s.history` — committed but unpublished.
+- `s.response == "receipt" and s.history.length() == 2 and s.query.previous == 0` — a new machine recovers the first receipt after another append.
+- `s.response == "conflict"` — same ID, changed request.
+- `s.recovery == "quarantine" and s.history.length() > s.mirror.length()` — a restored prefix cannot become the live writer.
+- `s.recovery == "hold" and s.mirror.length() > s.copy.length()` — truncation below the last witness.
 
 ## Identity
 
-[Identity.tla](Identity.tla) · [Identity.cfg](Identity.cfg) · [admission policy](identity.md) · [run record](https://github.com/aither-computer/factory/issues/7)
+[Identity.qnt](Identity.qnt) · [admission policy](identity.md) · [historical run record](https://github.com/aither-computer/factory/issues/7)
 
 A worker can present a legitimate submission, request more privilege than it has, or try to appear independent through another login, job or app. `Candidates` lists nominal identities for each operation. `Bound` represents successful source checks; `Controls` maps aliases to the same decision owner. `Issue` excludes prior controllers. `Use` is the write under the project lock, not a check performed before waiting. A compromised worker can present its own grant or try to use another principal’s grant. The checker records facts at the instant of consumption so later revocation does not retroactively invalidate the historical trace.
 
@@ -308,89 +304,67 @@ The model assumes correct identity verification, control mapping, grant-ID uniqu
 
 ### Replay identity
 
-Use the [checked TLC JAR](#replay) from the checkout:
-
-```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Identity.tla Identity.cfg "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Identity.cfg Identity.tla
-```
-
-Use a new disposable copy per fault. Require the named invariant violation and inspect the first unauthorized decision.
+Run `replay Identity` as in [Replay](#replay), then `replay Identity Identity.qnt` per control. Require the named invariant violation and inspect the first unauthorized decision.
 
 | Fault | Detector |
 | --- | --- |
-| In `Issue`, allow an exception to `Bound(s)` for one of `unknownDevice`, `prJob`, `foreignRepo` | `TrustedSource` at issue |
-| In `Issue`, allow an exception to `Independent(s)` for `workerJob`, `secondLogin` or `workerApp` separately | `SeparateControllers` on grading, self-approval or recording intent |
-| Omit `presenter = grant.login` | `BoundHolder` when the worker presents the grader’s grant |
-| Omit `action = grant.operation` | `BoundWrite` on an elevated operation |
-| Omit `scope = "bound"` | `BoundWrite` on a substituted target |
-| Remove `grant.epoch = version` but retain `enabled` | `NoResurrection` after revoke and reinstate |
+| In `Issue`, allow an exception to `Bound(login)` for `unknownDevice`, `prJob` or `foreignRepo` separately | `TrustedSource` at issue |
+| In `Issue`, allow an exception to `Independent(s, login)` for `workerJob`, `secondLogin` or `workerApp` separately | `SeparateControllers` on grading, self-approval or recording intent |
+| Omit `presenter == s.grant.login` | `BoundHolder` when the worker presents the grader’s grant |
+| Omit `op == s.grant.operation` | `BoundWrite` on an elevated operation |
+| Omit `scope == "bound"` | `BoundWrite` on a substituted target |
+| Remove `s.grant.epoch == s.version` but retain `s.enabled` | `NoResurrection` after revoke and reinstate |
 | Remove only the expiry check | `LiveAtUse` |
 | Remove only the spent check | `SingleUse` |
 
-In separate copies add `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` to the configuration. Require a counterexample per predicate:
+Probe each condition in a separate copy:
 
-- `Len(log) = 4 /\ version = 1` — independent decisions reach intent with no revocation.
-- `grant.login = "reviewer" /\ ~used /\ ~enabled` — revocation can win before a queued approval.
-- `grant.login = "reviewer" /\ enabled /\ grant.epoch < version /\ ~used` — the old grant can be presented after reinstatement.
-- `Len(log) = 4 /\ last.epoch = 2 /\ last.issued.epoch = 2` — a freshly authorized operation can still finish.
-- `Len(log) = 1 /\ ~enabled /\ last.epoch = 1` — revocation after a committed submission preserves the original record.
+- `s.log.length() == 4 and s.version == 1` — independent decisions reach intent with no revocation.
+- `s.grant.login == "reviewer" and not(s.used) and not(s.enabled)` — revocation can win before a queued approval.
+- `s.grant.login == "reviewer" and s.enabled and s.grant.epoch < s.version and not(s.used)` — the old grant can be presented after reinstatement.
+- `s.log.length() == 4 and s.last.epoch == 2 and s.last.issued.epoch == 2` — a freshly authorized operation can still finish.
+- `s.log.length() == 1 and not(s.enabled) and s.last.epoch == 1` — revocation after a committed submission preserves the original record.
 
 ## Scheduler
 
-[Scheduler.tla](Scheduler.tla) · [Scheduler.cfg](Scheduler.cfg) · [dispatch decisions and worked example](scheduler.md)
+[Scheduler.qnt](Scheduler.qnt) · [dispatch decisions and worked example](scheduler.md)
 
 This exercise checks a fixed, prevalidated batch. `Ready` filters by dependency, exclusivity, concurrent capacity and cumulative allowance. A free worker claims the lowest-ranked number still eligible. `Claim` represents one conditional reservation and successful start; two stale readers cannot both act on an earlier view. `Expire` invalidates a ticket, `Stopped` confirms termination and `Accept` represents termination plus the approved downstream prerequisite. Older epoch numbers remain possible inputs to `Accept`.
 
 **Bounds.** Two interchangeable workers, four packets in three repositories, one shared output, one dependency, three slots, seven charge units and at most two attempts per packet. `Occupants` counts owners independently of the dispatcher's availability filter. `Conserved` reconstructs the debit from all issued epochs. The model does not establish correctness of a real lock, scheduler index, machine identity, changing graph, metering or supervisor. The separate [recovery](#recovery), [ledger](#ledger) and [identity](#identity) exercises cover other boundaries; this is not a composition proof.
 
-**Progress.** The default configuration checks deadlocks and two temporal properties. Under weak fairness of a non-stuttering scheduler step, `Settles` requires eventual quiescence, even when leases expire. `HealthyCompletes` requires every packet to finish in the no-loss case. A successful batch and a batch blocked on budget or attempts are different quiescent outcomes. The batch is finite and each retry consumes a bounded attempt. Fairness excludes waiting forever when a step remains possible, including an outstanding stop confirmation. A real unavailable supervisor can prevent progress indefinitely; the safe response is to keep the reservation.
+**Progress.** The test checks deadlocks and uses `done(s)` to require both progress goals at rest. Under weak fairness of a non-stuttering scheduler step, `Settles` requires eventual quiescence, even when leases expire. `HealthyCompletes` requires every packet to finish in the no-loss case. A successful batch and a batch blocked on budget or attempts are different quiescent outcomes. The batch is finite and each retry consumes a bounded attempt. Fairness excludes waiting forever when a step remains possible, including an outstanding stop confirmation. A real unavailable supervisor can prevent progress indefinitely; the safe response is to keep the reservation.
 
 ### Replay scheduling
 
-Use the [checked JAR](#replay) from the checkout root:
-
-```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Scheduler.tla Scheduler.cfg "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Scheduler.cfg Scheduler.tla
-```
-
-In disposable copies make one change at a time. Require the indicated counterexample, not merely a nonzero status.
+Run `replay Scheduler` as in [Replay](#replay), then `replay Scheduler Scheduler.qnt` per model change. Require the indicated counterexample, not merely a nonzero status.
 
 | Fault | Detector |
 | --- | --- |
-| Select the worker from `Workers` instead of `Available` | `Exclusive` |
+| In `Step`, select the worker from `Workers` instead of `Available(s)` | `Exclusive` |
 | Remove the prerequisite test from `Fits` | `Precedence` |
 | Remove A from packet 3’s keys, or remove the output key from packet 4 separately | `Disjoint` |
 | Count only active jobs in `Held` | `Exclusive` or `Disjoint` before stop confirmation |
 | Drop the slot test or the remaining-budget test separately | `WithinCapacity` or `Conserved`, respectively |
-| Omit the attempt limit or the epoch comparison in `Accept` separately | `Fenced` |
-| Remove the fairness conjunct | Temporal counterexample: indefinite stuttering before completion |
+| Omit the attempt limit in `Fits` or the epoch comparison in `Accept` separately | `Fenced` |
+| With `replay Scheduler Finite.qnt`, change only the progress search: use `succ(s).union(Set(s))` instead of `succ(s).exclude(Set(s))` for `moves` | Graph totals still match but progress fails: the unfinished initial state can stutter indefinitely |
 
-For reachability, insert `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` in a temporary configuration, one case per copy. Require traces reaching:
+Probe each condition separately:
 
-- `Held = {1,4} /\ charged = 2` — independent work passes two blocked higher ranks.
-- `Held = {2,4} /\ Complete = {1}` — an accepted prerequisite unblocks a consumer while another job runs.
-- `phase[1] = "draining" /\ phase[4] = "active"` — a disconnected worker retains resources without freezing everything.
-- `Complete = Packets /\ expired[1] = 1 /\ accepted[1] = 2 /\ charged = Budget` — a replacement finishes within the allowance.
-- `Quiescent /\ epoch[1] = Limit /\ phase[1] = "waiting" /\ epoch[2] = 0` — an exhausted prerequisite blocks its dependent.
-- `Quiescent /\ Complete = {1,2,4} /\ expired[2] = 1 /\ accepted[2] = 2 /\ charged = 6` — the higher-ranked retry succeeds, leaving one unit for a two-unit packet. Quiescence does not mean the batch succeeded.
+- `Held(s) == Set(1, 4) and s.charged == 2` — independent work passes two blocked higher ranks.
+- `Held(s) == Set(2, 4) and Complete(s) == Set(1)` — an accepted prerequisite unblocks a consumer while another job runs.
+- `s.phase.get(1) == "draining" and s.phase.get(4) == "active"` — a disconnected worker retains resources without freezing everything.
+- `Complete(s) == Packets and s.expired.get(1) == 1 and s.accepted.get(1) == 2 and s.charged == Budget` — a replacement finishes within the allowance.
+- `Quiescent(s) and s.epoch.get(1) == Limit and s.phase.get(1) == "waiting" and s.epoch.get(2) == 0` — an exhausted prerequisite blocks its dependent.
+- `Quiescent(s) and Complete(s) == Set(1, 2, 4) and s.expired.get(2) == 1 and s.accepted.get(2) == 2 and s.charged == 6` — the higher-ranked retry succeeds, leaving one unit for a two-unit packet. Quiescence does not mean the batch succeeded.
 
 ### Interrupted handoff
 
-[Handoff.tla](Handoff.tla) · [Handoff.cfg](Handoff.cfg) · [shutdown contract](scheduler.md#what-counts-as-stopped)
+[Handoff.qnt](Handoff.qnt) · [shutdown contract](scheduler.md#what-counts-as-stopped)
 
 The scheduler collapses reservation and launch. This separate safety exercise splits them for one slot and two epochs. The first machine can disappear before ticket issuance, after ticket issuance, with an admitted order in flight or after the process starts. Its replacement has no local notices. The authority can fence while both clients are offline. Orders, old launch observations and stop confirmations remain available out of order. An admitted but undelivered order can start while draining, until the supervisor seals the epoch. A notice abstracts availability of the corresponding candidate for submission; it does not prove acceptance.
 
-Run the scheduling replay above with `Handoff` substituted for `Scheduler` in the filenames. Each single fault must violate the indicated invariant:
+Run `replay Handoff` as in [Replay](#replay), then `replay Handoff Handoff.qnt` per control. Each single fault must violate the indicated invariant:
 
 | Fault | Detector |
 | --- | --- |
@@ -401,13 +375,13 @@ Run the scheduling replay above with `Handoff` substituted for `Scheduler` in th
 | Remove epoch equality in `Release` | `NoEarlyReuse` on an earlier stop receipt |
 | Remove epoch equality in `Submit` | `SubmittedCurrent` on a stale result |
 
-Use separate negated reachability probes as above. Require a trace for `host = "second" /\ epoch = 2 /\ submitted = 2 /\ pool = "free"` with `lostAt` fixed in turn to `"reservation"`, `"ticket"`, `"inFlight"` and `"started"` in the first epoch. Also check `lostAt = "started" /\ host = "second" /\ submitted = 1 /\ starts[1] = 1`: a lost reply can be reconciled without a replacement run. `late /\ host = "offline" /\ lostAt = "inFlight" /\ epoch \in running` shows a process starting **after** fencing but before the seal.
+Use separate negated reachability probes as above. Require a trace for `s.host == "second" and s.epoch == 2 and s.submitted == 2 and s.pool == "free" and s.lostAt == "reservation"`. Repeat with `"ticket"`, `"inFlight"` and `"started"` as the first-epoch loss point. Also check `s.lostAt == "started" and s.host == "second" and s.submitted == 1 and s.starts.get(1) == 1`: a lost reply can be reconciled without a replacement run. `s.late and s.host == "offline" and s.lostAt == "inFlight" and s.running.contains(s.epoch)` shows a process starting **after** fencing but before the seal.
 
 No progress assumption forces the supervisor to answer. Supervisor state is durable and a stop attestation is trusted. The model does not implement the runner, prove physical termination or establish refinement of the scheduler.
 
 ## Runner
 
-[Runner.tla](Runner.tla) · [Runner.cfg](Runner.cfg) · [execution contract](runner.md)
+[Runner.qnt](Runner.qnt) · [execution contract](runner.md)
 
 Model one reserved attempt, its leader and one independently living descendant. A missing source, closure, network boundary or resource control prevents `Launch`. `Drain` seals admission; a running process can still fork. `Reap` represents confirmed termination, not a successful kill request. `Freeze` requires a sealed launch path and an empty tree. `Collect` classifies an output set and `Retire` requires a recorded disposition. A valid observation is not a scientific pass.
 
@@ -415,18 +389,7 @@ The bounded state space varies one missing launch prerequisite, completion or in
 
 ### Replay the runner
 
-Use the [checked JAR](#replay) from the checkout root:
-
-```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Runner.tla Runner.cfg "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Runner.cfg Runner.tla
-```
-
-Use fresh disposable copies for individual faults. Require the indicated invariant violation:
+Run `replay Runner` as in [Replay](#replay), then `replay Runner Runner.qnt` per control. Require the indicated invariant violation:
 
 | Fault | Detector |
 | --- | --- |
@@ -436,17 +399,17 @@ Use fresh disposable copies for individual faults. Require the indicated invaria
 | Accept an output kind other than `regular`, ignore the leader status or ignore the failure reason | `Admissible` |
 | Allow `Retire` directly from `frozen` | `Accounted` |
 
-For each witness below add `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` in a disposable configuration. Require a counterexample for each.
+Probe each condition separately:
 
-- `phase = "draining" /\ leader = "ok" /\ child` — a zero exit need not mean the slot is empty.
-- `phase = "retired" /\ outcome = "observation"` — the happy path reaches collection and teardown.
-- `phase = "retired" /\ failure = "forced" /\ leader = "ok" /\ sample = "regular" /\ outcome = "quarantine"` — a valid-looking file cannot hide forced cleanup.
-- `phase = "retired" /\ failure = "oom" /\ leader = "ok" /\ outcome = "quarantine"` — a resource failure overrides a successful exit.
-- `phase = "retired" /\ leader = "absent" /\ controls # Required /\ outcome = "quarantine"` — missing controls can end safely without executing candidate bytes.
+- `s.phase == "draining" and s.leader == "ok" and s.child` — a zero exit need not mean the slot is empty.
+- `s.phase == "retired" and s.outcome == "observation"` — the happy path reaches collection and teardown.
+- `s.phase == "retired" and s.failure == "forced" and s.leader == "ok" and s.sample == "regular" and s.outcome == "quarantine"` — a valid-looking file cannot hide forced cleanup.
+- `s.phase == "retired" and s.failure == "oom" and s.leader == "ok" and s.outcome == "quarantine"` — a resource failure overrides a successful exit.
+- `s.phase == "retired" and s.leader == "absent" and s.controls != Required and s.outcome == "quarantine"` — missing controls can end safely without executing candidate bytes.
 
 ## Evaluation
 
-[Decision procedure](evaluation.md) · [Evaluation.tla](Evaluation.tla) · [Evaluation.cfg](Evaluation.cfg) · [Cost.lean](Cost.lean) · [diagnostic schema](diagnostic.schema.json)
+[Decision procedure](evaluation.md) · [Evaluation.qnt](Evaluation.qnt) · [Cost.lean](Cost.lean) · [diagnostic schema](diagnostic.schema.json)
 
 `Evaluation` extends [Evidence](#evidence-reconciliation) directly. It runs `Check` once, not `Reopen`. Cross the clean bundle with 15 protected observations and exercise each other bundle with clean additional observations. Four commission states distinguish permission, manual review, exhausted allowance and a repeated failure. One decision can be superseded before or after grading, offer or claim. Old findings stay visible; consuming them after replacement is forbidden. No fairness assumption forces evaluation or dispatch.
 
@@ -454,25 +417,26 @@ For each witness below add `NotReached == ~(predicate)` before the final separat
 
 ### Replay evaluation
 
-Use the [checked JAR](#replay), and Lean 4.36.0 (Linux x86-64 [archive](https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst), SHA-256 `2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb`). Set `LEAN` to the absolute path of the verified `bin/lean`.
+Use [Replay](#replay) and Lean 4.36.0 (Linux x86-64 [archive](https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst), SHA-256 `2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb`). Set `LEAN` to the absolute path of the verified `bin/lean`. The separate `proof` function also serves [Orchestration](#replay-orchestration); pass `edit` as its second argument for a negative control.
 
 ```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Evidence.tla Evidence.cfg Evaluation.tla Evaluation.cfg Cost.lean "$work/"
-cd "$work"
-for model in Evidence Evaluation; do
-  timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config "$model.cfg" "$model.tla"
-done
-env -u LEAN_PATH -u LEAN_SRC_PATH "$LEAN" -DwarningAsError=true Cost.lean
+proof() (
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  cp "$1" "$work/"
+  cd "$work"
+  if [ "${2:-}" = edit ]; then "${EDITOR:-vi}" "$1"; fi
+  env -u LEAN_PATH -u LEAN_SRC_PATH "$LEAN" -DwarningAsError=true "$1"
+)
+replay Evidence && replay Evaluation && proof Cost.lean
 ```
 
-Require completed searches and inspect the axiom reports for all three theorems. Permit only Lean's ordinary `propext`, `Quot.sound` and `Classical.choice` here; reject `sorryAx`, additional axioms and a changed statement. The proof covers natural-number bounds at all sizes, not extraction or machine arithmetic. TLC exercises only valid intervals with baseline 100 and allowance 5; the mapping between the two is reviewed, not proved.
+Require completed searches and inspect the axiom reports for all three theorems. Permit only Lean's ordinary `propext`, `Quot.sound` and `Classical.choice` here; reject `sorryAx`, additional axioms and a changed statement. The proof covers natural-number bounds at all sizes, not extraction or machine arithmetic. Quint exercises only valid intervals with baseline 100 and allowance 5; the mapping between the two is reviewed, not proved.
 
-Run these faults individually in fresh copies. Require the named violation, not a syntax error or missing state.
+Use `replay Evaluation Evaluation.qnt` per control. Require the named violation, not a syntax error or missing state.
 
-| Change in `Evaluation.tla` | Detector |
+| Change in `Evaluation.qnt` | Detector |
 | --- | --- |
 | Change `<=` to `<` in the upper bound test, or decide from the lower bound alone | `ExactDiagnosis` |
 | Let `fasterWrong` reach `Cost`, or ignore `mixed` in the reference check | `ExactDiagnosis` |
@@ -481,14 +445,14 @@ Run these faults individually in fresh copies. Require the named violation, not 
 | Remove the commission check or the zero-claims check in `Claim` | `Authorized` |
 | Remove only the generation check in `Claim` | `NoLateClaim` |
 
-Check reachability separately: append `NotReached == ~(predicate)` before the module separator and `INVARIANT NotReached` to the configuration. Require a counterexample for each predicate:
+Probe each condition separately:
 
-- `Eligible /\ challenge = "boundary"`
-- `code = "invalid_reference" /\ challenge = "mixed"`
-- `code = "divergence" /\ challenge = "fasterWrong" /\ claims = 1`
-- `code = "regression" /\ claims = 1 /\ generation = 2`
-- `offered /\ generation = 2 /\ claims = 0`
-- `policy = "exhausted" /\ offered /\ claims = 0`
+- `Eligible(s) and s.challenge == "boundary"`
+- `s.code == "invalid_reference" and s.challenge == "mixed"`
+- `s.code == "divergence" and s.challenge == "fasterWrong" and s.claims == 1`
+- `s.code == "regression" and s.claims == 1 and s.generation == 2`
+- `s.offered and s.generation == 2 and s.claims == 0`
+- `s.policy == "exhausted" and s.offered and s.claims == 0`
 
 ### Independent cost and finding exercises
 
@@ -498,7 +462,7 @@ Validate the [example finding](evaluation.md#machine-readable-finding) against D
 
 ## Orchestration
 
-[Agent contract](orchestration.md) · [Orchestration.tla](Orchestration.tla) · [configuration](Orchestration.cfg) · [Policy.lean](Policy.lean)
+[Agent contract](orchestration.md) · [Orchestration.qnt](Orchestration.qnt) · [Policy.lean](Policy.lean)
 
 One implementation precedes a verifier and a reviewer who can run concurrently. A worker alias must not judge its own candidate. One examiner qualifies for either judging role but not both on the same subject. Both a matching graph-backed input and direct pinned source are valid; an unresolved stale input is not. A protected owner may adopt one independently qualified addition when no role is running. All three roles must start afresh under the new generation, even when the old approval arrives late. Eligibility is not integration.
 
@@ -508,19 +472,13 @@ The exercise deliberately checks the last atomic debit even for plans too tight 
 
 ### Replay orchestration
 
-Use the verified [TLC tools](#replay) and [Lean binary](#replay-evaluation) from the checkout root.
+Use the [replay procedure](#replay) and [Lean binary and proof function](#replay-evaluation) from the checkout root.
 
 ```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Orchestration.tla Orchestration.cfg Policy.lean "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Orchestration.cfg Orchestration.tla
-env -u LEAN_PATH -u LEAN_SRC_PATH "$LEAN" -DwarningAsError=true Policy.lean
+replay Orchestration && proof Policy.lean
 ```
 
-Require all six invariants and inspect both theorem statements and axiom reports. In a fresh copy replace `accepts base rest x ∧ gate x` by `gate x` in the recursive definition; `preserves` must no longer check. Reject unrelated build failures.
+Require all six invariants and inspect both theorem statements and axiom reports. With `proof Policy.lean edit`, replace `accepts base rest x ∧ gate x` by `gate x` in the recursive definition; `preserves` must no longer check. Reject unrelated build failures. Use `replay Orchestration Orchestration.qnt` per model control.
 
 | Single fault in the model | Expected violation |
 | --- | --- |
@@ -531,54 +489,43 @@ Require all six invariants and inspect both theorem statements and axiom reports
 | Retain eligibility across adoption, accept a stale generation, or decide before review | `Current` |
 | Ignore the incumbent on adoption of `overfit`, or bypass the tighter check | `NoWeaker` |
 
-To test reachability add `NotReached == ~(predicate)` before the final separator and `INVARIANT NotReached` in a fresh configuration for each predicate. Require the indicated witness, not just a nonzero exit.
+Probe each condition separately:
 
-- `Live = {"verify","review"} /\ source["verify"] = "direct" /\ source["review"] = "pinned"`
-- `eligible /\ selected["review"] = "examiner" /\ selected["verify"] = "alternate"`
-- `generation = 2 /\ prior = Roles /\ eligible /\ charged = Limit`
-- `active = "overfit" /\ sample = "hiddenFault" /\ done = Roles /\ ~eligible`
-- `active = "tighter" /\ sample = "newFault" /\ done = Roles /\ ~eligible`
-- `generation = 2 /\ prior = Roles /\ done = {} /\ ~eligible`
+- `Live(s) == Set("verify", "review") and s.source.get("verify") == "direct" and s.source.get("review") == "pinned"`
+- `eligible(s) and s.selected.get("review") == "examiner" and s.selected.get("verify") == "alternate"`
+- `s.generation == 2 and s.prior == Roles and eligible(s) and s.charged == Limit`
+- `s.active == "overfit" and s.sample == "hiddenFault" and s.done == Roles and not(eligible(s))`
+- `s.active == "tighter" and s.sample == "newFault" and s.done == Roles and not(eligible(s))`
+- `s.generation == 2 and s.prior == Roles and s.done == Set() and not(eligible(s))`
 
 ## Repair rehearsal
 
-[Readiness decision](readiness.md) · [Rehearsal.tla](Rehearsal.tla) · [Rehearsal.cfg](Rehearsal.cfg)
+[Readiness decision](readiness.md) · [Rehearsal.qnt](Rehearsal.qnt)
 
 One root commission, one worker and a different evaluator, at most two submissions, one repair debit, two provider states and one possible base movement after review. `Commission` stands for an independent owner decision, not a GitHub label. `Sign` represents an independent review receipt. The scenario uses the existing synthetic cost intervals, a valid evidence bundle and a regular or partial runner output. The current submission may receive a code review despite a cost failure. `Merge` is an abstract conditional transition, not a GitHub API call.
 
-`Components` checks every same-turn transition against `Delivery.Next`, `Runner.Next` and `Evaluation.Advance` (which uses `Evidence.Check`), allowing stutters. `Repair` alone creates fresh instances. The outer invariants check the charge, earlier failure, report and review binding, retirement and final decision. `DriftFence` also rules out a new debit or restart after a base change. Interruptions within an attempt are covered separately by [recovery](#recovery). No fairness requirement forces work to finish.
+`Components` checks every same-turn transition against the next-state relations of Delivery, Runner and Evaluation (including Evidence’s `Check`), allowing stutters. `Repair` alone creates fresh instances. The outer invariants check the charge, earlier failure, report and review binding, retirement and final decision. `DriftFence` also rules out a new debit or restart after a base change. Interruptions within an attempt are covered separately by [recovery](#recovery). No fairness requirement forces work to finish.
 
 ### Replay the repair
 
-Use the [checked JAR](#replay) and run from the checkout root:
-
-```sh
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cp Delivery.tla Evidence.tla Evaluation.tla Runner.tla Rehearsal.tla Rehearsal.cfg "$work/"
-cd "$work"
-timeout 60s java -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 -config Rehearsal.cfg Rehearsal.tla
-```
-
-Require a complete search. Inject one fault in a disposable `Rehearsal.tla` at a time, retaining the component modules unchanged:
+Run `replay Rehearsal` as in [Replay](#replay). Require a complete search. Use `replay Rehearsal Rehearsal.qnt` per control, retaining the component modules unchanged:
 
 | Fault | Detector |
 | --- | --- |
 | Remove authorization from `Prepare` | `Commissioned` |
-| Carry the old runner seal into the new instance | `FreshStart` |
-| Ignore the output disposition or allow grading just before retirement | `Collected` |
-| Restart before a paid claim or forget the debit at restart | `Paid` |
-| Accept reports by local submission alone, or map a regression to a passing cost | `BoundReport` |
-| Accept reviews by local submission alone | `BoundReview` |
-| Ignore provider status or base movement at integration | `Admitted` |
-| Charge after the base has moved | `DriftFence` |
+| In `Repair`, omit the `sealed: false` reset | `FreshStart` |
+| In `Assess`, ignore the output disposition or allow grading in the `"collected"` phase | `Collected` |
+| In `Repair`, omit the claims check or reset `debit` to zero | `Paid` |
+| In `Receive`, compare only `m._1._2 == D::Current(s.delivery)`, or map a regression to a passing cost | `BoundReport` |
+| In `Review`, compare only `t._2 == D::Current(s.delivery)` | `BoundReview` |
+| In `Integrate`, ignore provider status or base movement | `Admitted` |
+| In `Charge`, remove `not(s.baseMoved)` | `DriftFence` on the edge |
 
-For each witness add `NotReached == ~(predicate)` before the final module separator and `INVARIANT NotReached` to a fresh configuration. Inspect the counterexample, not just the exit code.
+Probe each condition separately. Inspect the counterexample, not just the exit code.
 
-- `stage = "merged" /\ Cardinality(reviews) = 2 /\ Cardinality(reports) = 2 /\ debit = 1` — slow submission reviewed, repaired at the inclusive bound, independently checked and reviewed again.
-- `turn = 1 /\ policy = "manual" /\ offered /\ debit = 0` — an offer without authority.
-- `turn = 2 /\ stage = "reviewed" /\ perf = "fail" /\ offered` — regression persists; the root budget cannot reset.
-- `turn = 2 /\ sandbox = "retired" /\ outcome = "quarantine" /\ code = "pending"` — incomplete repair output.
-- `turn = 2 /\ stage = "reviewed" /\ perf = "pass" /\ provider = "missing"` — a local pass is not a provider receipt.
-- `turn = 2 /\ stage = "reviewed" /\ perf = "pass" /\ baseMoved` — reviewed repaired candidate, obsolete base.
+- `s.delivery.phase == "merged" and s.reviews.size() == 2 and s.reports.size() == 2 and s.debit == 1` — slow submission reviewed, repaired at the inclusive bound, independently checked and reviewed again.
+- `s.turn == 1 and s.evaluation.policy == "manual" and s.evaluation.offered and s.debit == 0` — an offer without authority.
+- `s.turn == 2 and s.delivery.phase == "reviewed" and s.delivery.perf == "fail" and s.evaluation.offered` — regression persists; the root budget cannot reset.
+- `s.turn == 2 and s.runner.phase == "retired" and s.runner.outcome == "quarantine" and s.evaluation.code == "pending"` — incomplete repair output.
+- `s.turn == 2 and s.delivery.phase == "reviewed" and s.delivery.perf == "pass" and s.provider == "missing"` — a local pass is not a provider receipt.
+- `s.turn == 2 and s.delivery.phase == "reviewed" and s.delivery.perf == "pass" and s.baseMoved` — reviewed repaired candidate, obsolete base.
